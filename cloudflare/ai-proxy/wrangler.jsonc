@@ -9,15 +9,5 @@
   },
   "observability": {
     "enabled": true,
-  },
-  "env": {
-    "production": {
-      "routes": [
-        {
-          "pattern": "talinoq-ai-mentor.jakemayores05.workers.dev",
-          "zone_name": "jakemayores05.workers.dev",
-        },
-      ],
-    },
-  },
+  }
 }
