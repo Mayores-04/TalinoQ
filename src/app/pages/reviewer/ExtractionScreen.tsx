@@ -61,11 +61,7 @@ export default function ExtractionScreen({
     );
 
     animation.start();
-    return () => {
-      animation.stop();
-      // The native animation keeps its last angle unless it is put back.
-      spin.setValue(0);
-    };
+    return () => animation.stop();
   }, [isExtracting, spin]);
 
   const spinStyle = {
@@ -91,7 +87,10 @@ export default function ExtractionScreen({
         contentContainerStyle={styles.extractionContent}
         showsVerticalScrollIndicator={false}>
         <View style={styles.scanHero}>
-          <Animated.View style={[styles.scanRing, spinStyle]}>
+          {/* A new view when reading ends, because the native spin keeps its last angle. */}
+          <Animated.View
+            key={isExtracting ? 'spinning' : 'still'}
+            style={[styles.scanRing, isExtracting && spinStyle]}>
             <View style={styles.scanIcon}>
               <FileCheck2 size={31} color="#ffffff" />
             </View>
