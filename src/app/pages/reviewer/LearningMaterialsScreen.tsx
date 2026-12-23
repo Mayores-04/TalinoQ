@@ -130,12 +130,10 @@ export default function LearningMaterialsScreen({
     pushMaterial({ id, kind, title, subtitle, status: 'Uploading', uri });
     setBusy(true);
     try {
-      const extraction = await extractPickedMaterialText({
-        uri,
-        name: fileName,
-        mimeType: contentType,
-        size: fileSize,
-      });
+      const extraction = await extractPickedMaterialText(
+        { uri, name: fileName, mimeType: contentType, size: fileSize },
+        (message) => updateMaterial(id, { subtitle: message })
+      );
       updateMaterial(id, {
         status: extraction.extractedText ? 'Processing' : 'Uploading',
         subtitle: 'Reading material',

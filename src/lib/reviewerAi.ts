@@ -61,6 +61,9 @@ function buildReviewerGenerationPrompt(input: GenerateReviewerQuestionsInput, so
     `Difficulty: ${input.difficulty}`,
     input.calculatedContext ? formatCalculatedStudyContextForAi(input.calculatedContext) : '',
     sourceText
+      ? 'The material may be a scan: ignore names, scores, exam rules, page headers and stray marks, and correct misread words. If it is a test paper, turn its items into questions, ignore any marked answers, and work out each correct answer yourself.'
+      : '',
+    sourceText
       ? `Use only facts from this study material:\n"""\n${sampleText(sourceText, MAX_SOURCE_LENGTH)}\n"""`
       : 'No study material was provided. Use well-established facts about the subject and title.',
   ]

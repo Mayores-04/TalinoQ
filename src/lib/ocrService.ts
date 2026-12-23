@@ -1,9 +1,10 @@
-import TextRecognition from '@react-native-ml-kit/text-recognition';
+import TextRecognition, { type TextRecognitionResult } from '@react-native-ml-kit/text-recognition';
 import JSZip from 'jszip';
 import { NativeModules, Platform } from 'react-native';
 
 import type { MaterialSourceType } from '@/lib/learningMaterials';
 import { readFileAsBase64 } from '@/lib/localFiles';
+import { joinLinesInReadingOrder } from '@/lib/textLayout';
 
 const UNREADABLE_PHOTO_MESSAGE =
   'The photo is saved, but no text could be read from it. Try again closer, in good light, with the page flat.';
@@ -59,7 +60,7 @@ export async function extractTextFromImage(uri: string): Promise<OcrResult> {
 
   try {
     const result = await TextRecognition.recognize(uri);
-    const text = normalizeText(result?.text ?? '');
+    const text = normalizeText(readInOrder(result));
 
     return {
       text,
@@ -73,6 +74,18 @@ export async function extractTextFromImage(uri: string): Promise<OcrResult> {
       warning: UNREADABLE_PHOTO_MESSAGE,
     };
   }
+}
+
+function readInOrder(result: TextRecognitionResult) {
+  const lines = result.blocks
+    .flatMap((block) => block.lines)
+    .flatMap(({ text, frame }) => (frame ? [{ text, ...frame }] : []));
+  const sidewaysCount = lines.filter((line) => line.height > line.width).length;
+
+  // Positions only help when the page is upright.
+  return lines.length === 0 || sidewaysCount > lines.length / 2
+    ? result.text
+    : joinLinesInReadingOrder(lines);
 }
 
 export async function extractTextFromDocx(uri: string): Promise<OcrResult> {

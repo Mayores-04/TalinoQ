@@ -34,6 +34,24 @@ export async function readFileAsBase64(uri: string) {
   });
 }
 
+/** Some readers only accept a file, so this keeps the JPEG on disk just while it is being read. */
+export async function withTemporaryImage<T>(base64: string, read: (uri: string) => Promise<T>) {
+  if (Platform.OS === 'web') {
+    return read(`data:image/jpeg;base64,${base64}`);
+  }
+
+  const uri = `${FileSystem.cacheDirectory}scanned-page-${Date.now()}.jpg`;
+
+  try {
+    await FileSystem.writeAsStringAsync(uri, base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return await read(uri);
+  } finally {
+    await FileSystem.deleteAsync(uri, { idempotent: true });
+  }
+}
+
 /** React Native uploads files by URI; browsers need the actual bytes. */
 export async function appendFileToForm(
   form: FormData,
