@@ -32,7 +32,7 @@ import {
   validatePickedMaterial,
   type PickedMaterialFile,
 } from '@/lib/materialExtraction';
-import { extractPdfTextFromRemote } from '@/lib/pdfExtraction';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { generateReviewerQuestionsWithAi } from '@/lib/reviewerAi';
 import { getAvailableTitle } from '@/lib/reviewerQuestions';
 import { createReviewer, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
@@ -59,7 +59,6 @@ import {
   createChatMessage,
   findLastMaterial,
   findLibrary,
-  getFriendlyAiError,
   getRevisionPrompt,
   getRevisionStep,
   getSavedMaterialId,
@@ -174,7 +173,7 @@ export function AIChatPage({
       setStep('select_library');
       setActiveMaterial(findLastMaterial(savedMessages));
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to load this chat.');
+      setErrorMessage(getErrorMessage(error, 'Failed to load this chat.'));
     } finally {
       setMessagesLoading(false);
     }
@@ -215,7 +214,7 @@ export function AIChatPage({
               startNewChat();
             }
           } catch (error) {
-            setHistoryError(error instanceof Error ? error.message : 'Failed to delete chat.');
+            setHistoryError(getErrorMessage(error, 'Failed to delete chat.'));
           }
         },
       },
@@ -255,7 +254,7 @@ export function AIChatPage({
         current.map((chat) => (chat.id === chatId ? { ...chat, title: nextTitle } : chat))
       );
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to rename chat.');
+      setErrorMessage(getErrorMessage(error, 'Failed to rename chat.'));
     } finally {
       cancelTitleEdit();
     }
@@ -280,7 +279,7 @@ export function AIChatPage({
         setCurrentChatTitle(nextTitle);
       }
     } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : 'Failed to rename chat.');
+      setHistoryError(getErrorMessage(error, 'Failed to rename chat.'));
     }
   }
 
@@ -317,7 +316,7 @@ export function AIChatPage({
       setDraftChatStarted(false);
       return saved.chatId;
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to save chat message.');
+      setErrorMessage(getErrorMessage(error, 'Failed to save chat message.'));
       return targetChatId;
     }
   }
@@ -423,7 +422,7 @@ export function AIChatPage({
         await updateAiChatLatestMessage(currentChatId, response.message);
       }
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Failed to edit this message.');
+      setErrorMessage(getErrorMessage(error, 'Failed to edit this message.'));
     } finally {
       setIsSending(false);
       setEditingMessageId(null);
@@ -524,7 +523,7 @@ export function AIChatPage({
       ]);
       await pushAssistant(response.message, undefined, 'text', activeChatId);
     } catch (error) {
-      setErrorMessage(getFriendlyAiError(error));
+      setErrorMessage(getErrorMessage(error));
     } finally {
       setIsSending(false);
     }
@@ -781,7 +780,7 @@ export function AIChatPage({
       );
     } catch (error) {
       setStep('confirm');
-      setErrorMessage(getFriendlyAiError(error));
+      setErrorMessage(getErrorMessage(error));
       await pushAssistant(
         'I could not save that reviewer yet. You can retry by typing "create".',
         'warning',
@@ -870,22 +869,7 @@ export function AIChatPage({
         fileSize: pickedFile.size,
         extractedText: extraction.extractedText,
       });
-      const remoteExtraction =
-        extraction.sourceType === 'pdf' && !extraction.extractedText
-          ? await extractPdfTextFromRemote(savedMaterial.remoteUrl)
-          : null;
-      const extractedText = remoteExtraction?.text || extraction.extractedText;
-      const extractionMessage = remoteExtraction?.text
-        ? 'I extracted readable text from this PDF.'
-        : remoteExtraction?.warning || extraction.extractionMessage;
-
-      if (remoteExtraction) {
-        await updateLearningMaterial(savedMaterial.id, {
-          extractedText,
-          status: extractedText ? 'Ready' : 'Saved',
-        });
-      }
-
+      const { extractedText, extractionMessage } = extraction;
       const readyMaterial: MaterialPreview = {
         ...optimisticMaterial,
         id: savedMaterial.id,
@@ -934,7 +918,7 @@ export function AIChatPage({
         activeChatId
       );
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'File upload failed.');
+      setErrorMessage(getErrorMessage(error, 'File upload failed.'));
       setActiveMaterial(null);
 
       if (uploadingMaterial) {
@@ -990,7 +974,7 @@ export function AIChatPage({
       ]);
       await pushAssistant(response.message, undefined, 'text', activeChatId);
     } catch (error) {
-      setErrorMessage(getFriendlyAiError(error));
+      setErrorMessage(getErrorMessage(error));
     } finally {
       setIsSending(false);
     }
@@ -1067,7 +1051,7 @@ export function AIChatPage({
         activeChatId
       );
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : 'Material save failed.');
+      setErrorMessage(getErrorMessage(error, 'Material save failed.'));
       await pushAssistant(
         'I could not save that material to a subject yet. Please try again.',
         'warning',
