@@ -50,18 +50,11 @@ export function buildAppNotifications({
     .sort((left, right) => getTimeValue(right.createdAt) - getTimeValue(left.createdAt))
     .slice(0, MAX_NOTIFICATIONS);
 
-  const unreadCount = notifications.filter((item) => item.unread).length;
-
   return {
     notifications,
-    unreadCount,
-    summaryTitle:
-      unreadCount > 0
-        ? `${unreadCount} new study update${unreadCount === 1 ? '' : 's'}`
-        : 'Your study updates are current',
     summarySubtitle:
       notifications.length > 0
-        ? 'Reviewers, materials, chats, and insights are synced from your real workspace data.'
+        ? 'News about your reviewers, materials, chats, and study progress.'
         : 'Create a reviewer or add a material to start seeing live updates here.',
   };
 }

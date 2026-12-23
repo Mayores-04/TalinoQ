@@ -368,9 +368,10 @@ function FocusCard({
 }
 
 function getHeatColor(value: number) {
-  if (value > 85) return '#007a80';
-  if (value > 65) return '#4ca8b2';
-  if (value > 45) return '#8fc6ce';
+  // One studied reviewer is worth 34, so any activity must look different from an empty day.
+  if (value > 60) return '#007a80';
+  if (value > 30) return '#4ca8b2';
+  if (value > 0) return '#8fc6ce';
   return '#d7edf1';
 }
 
