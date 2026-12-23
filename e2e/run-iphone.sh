@@ -2,24 +2,31 @@
 # Starts a simulator, installs the app and runs the test. Called inside the Firebase emulators.
 set -euo pipefail
 
-app="$PWD/build/ios/Build/Products/Release-iphonesimulator/TalinoQ.app"
-results="$PWD/e2e/results"
-device="${IPHONE:-iPhone 16}"
+root=$PWD
+app="$root/build/ios/Build/Products/Release-iphonesimulator/TalinoQ.app"
+results="$root/e2e/results"
 mkdir -p "$results"
 
-xcrun simctl boot "$device" || true
-xcrun simctl bootstatus "$device" -b
-id=$(xcrun simctl list devices booted -j | node -p 'Object.values(JSON.parse(require("fs").readFileSync(0)).devices).flat()[0].udid')
+# iOS 18 simulators can run Intel apps on Apple silicon.
+id=$(xcrun simctl list devices available -j | node -p '
+  const { devices } = JSON.parse(require("fs").readFileSync(0));
+  const runtime = Object.keys(devices).filter((name) => name.includes("iOS-18") && devices[name].length).sort().at(-1);
+  devices[runtime].find((device) => device.name === "iPhone 16").udid')
+echo "Simulator $id"
+xcrun simctl boot "$id"
+xcrun simctl bootstatus "$id" -b > /dev/null
 xcrun simctl install "$id" "$app"
 
 node e2e/firebase.mjs seed
 
-root=$PWD
-cd "$results"
+# Maestro can hang when the simulator stops answering, so each run gets a time limit.
+run() {
+  perl -e 'alarm shift; exec @ARGV' 480 maestro --device "$id" test \
+    --test-output-dir "$results" --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$1"
+}
+
 status=0
-run() { maestro --device "$id" test --debug-output "$results/debug" "$root/e2e/$1"; }
-{ run iphone.yaml && run iphone-delete.yaml && node "$root/e2e/firebase.mjs" check-deleted; } || status=$?
-xcrun simctl io "$id" screenshot last-screen.png || true
-xcrun simctl spawn "$id" log show --last 10m --predicate 'process == "TalinoQ" AND messageType >= 16' > app.log 2>&1 || true
-cp ~/Library/Logs/DiagnosticReports/TalinoQ* . 2>/dev/null || true
+{ run iphone.yaml && run iphone-delete.yaml && node e2e/firebase.mjs check-deleted; } || status=$?
+xcrun simctl io "$id" screenshot "$results/last-screen.png" || true
+cp ~/Library/Logs/DiagnosticReports/TalinoQ* "$results" 2>/dev/null || true
 exit $status
