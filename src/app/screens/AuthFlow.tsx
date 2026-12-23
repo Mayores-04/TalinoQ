@@ -112,6 +112,11 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     setRoute(nextRoute);
   };
 
+  const openAIChat = (prompt = '') => {
+    setChatPrompt(prompt);
+    setRoute('ai-chat');
+  };
+
   const handleSignOut = async () => {
     if (!currentUser?.isAnonymous) {
       await logout();
@@ -206,7 +211,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         onOpenHome={() => setRoute('home')}
         onOpenReviewers={() => setRoute('reviewers')}
         onOpenProgress={() => setRoute('progress')}
-        onOpenAIChat={() => setRoute('ai-chat')}
+        onOpenAIChat={openAIChat}
       />
     );
   }
@@ -218,10 +223,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         onOpenHome={() => setRoute('home')}
         onOpenReviewers={() => setRoute('reviewers')}
         onOpenCreate={() => setRoute('create-reviewer')}
-        onOpenAIChat={(prompt) => {
-          setChatPrompt(prompt ?? '');
-          setRoute('ai-chat');
-        }}
+        onOpenAIChat={openAIChat}
       />
     );
   }

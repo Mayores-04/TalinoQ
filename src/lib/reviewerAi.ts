@@ -2,6 +2,7 @@ import { askTalinoqMentor } from '@/lib/aiMentor';
 import { fetchLearningMaterialsByIds } from '@/lib/learningMaterials';
 import { MAX_REVIEWER_ITEMS, parseReviewerQuestions } from '@/lib/reviewerQuestions';
 import type { CreateReviewerInput } from '@/lib/reviewers';
+import { combineSources, sampleText } from '@/lib/sourceText';
 import {
   formatCalculatedStudyContextForAi,
   type CalculatedStudyContext,
@@ -14,7 +15,8 @@ type GenerateReviewerQuestionsInput = CreateReviewerInput & {
   calculatedContext?: CalculatedStudyContext;
 };
 
-const MAX_SOURCE_LENGTH = 9000;
+/** Keeps one request inside the free Groq limit of about 8,000 tokens a minute. */
+export const MAX_SOURCE_LENGTH = 9000;
 
 export async function generateReviewerQuestionsWithAi(input: GenerateReviewerQuestionsInput) {
   const sourceText = input.sourceContent?.trim() || (await loadMaterialText(input));
@@ -33,10 +35,10 @@ async function loadMaterialText({ sourceMaterialIds = [] }: GenerateReviewerQues
 
   const materials = await fetchLearningMaterialsByIds(sourceMaterialIds);
 
-  return materials
-    .filter((material) => material.extractedText?.trim())
-    .map((material) => `${material.title}\n${material.extractedText?.trim()}`)
-    .join('\n\n');
+  return combineSources(
+    materials.map(({ title, extractedText = '' }) => ({ title, text: extractedText })),
+    MAX_SOURCE_LENGTH
+  );
 }
 
 function buildReviewerGenerationPrompt(input: GenerateReviewerQuestionsInput, sourceText: string) {
@@ -46,7 +48,7 @@ function buildReviewerGenerationPrompt(input: GenerateReviewerQuestionsInput, so
     `Write exactly ${itemCount} reviewer questions for a student.`,
     'JSON shape: {"questions":[{"type":"multiple-choice","concept":"short topic name","prompt":"question","options":["A","B","C","D"],"answer":"exact text of the correct option","explanation":"one short sentence"},{"type":"identification","concept":"...","prompt":"...","answer":"the term","explanation":"..."}]}',
     'multiple-choice: exactly 4 options and one correct answer copied word for word from the options. Vary the position of the correct option.',
-    'enumeration: no options; ask for 3 to 5 items and put them in "answer" separated by commas.',
+    'enumeration: no options; ask for 3 to 5 items and put them in "answer" separated by semicolons. If the answer is a single item, ask something else.',
     'identification, flashcards and short-answer: no options, and always a short "answer".',
     `Mix: ${input.questionCounts
       .filter((item) => item.count > 0)
@@ -59,7 +61,7 @@ function buildReviewerGenerationPrompt(input: GenerateReviewerQuestionsInput, so
     `Difficulty: ${input.difficulty}`,
     input.calculatedContext ? formatCalculatedStudyContextForAi(input.calculatedContext) : '',
     sourceText
-      ? `Use only facts from this study material:\n"""\n${sourceText.slice(0, MAX_SOURCE_LENGTH)}\n"""`
+      ? `Use only facts from this study material:\n"""\n${sampleText(sourceText, MAX_SOURCE_LENGTH)}\n"""`
       : 'No study material was provided. Use well-established facts about the subject and title.',
   ]
     .filter(Boolean)
