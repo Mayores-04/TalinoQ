@@ -99,7 +99,7 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
     setMessage(undefined);
 
     if (!canUseGoogle) {
-      showError('Add a Google OAuth client ID in .env to use Google sign-in.');
+      showError('Google sign-in is not available yet. Log in with your email instead.');
       return;
     }
 

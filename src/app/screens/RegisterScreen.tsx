@@ -79,7 +79,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     setMessage(undefined);
 
     if (!canUseGoogle) {
-      showError('Add a Google OAuth client ID in .env to register with Google.');
+      showError('Google sign-up is not available yet. Use your email instead.');
       return;
     }
 
