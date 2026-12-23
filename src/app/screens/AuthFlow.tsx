@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ForgotPasswordScreen } from '@/app/screens/ForgotPasswordScreen';
 import { HomeDashboard } from '@/app/pages/HomeDashboard';
 import { AIChatPage } from '@/app/pages/AIChatPage';
-import { CreateReviewerFlow } from '@/app/pages/CreateReviewerFlow';
+import { CreateReviewerFlow, type CreateReviewerPreset } from '@/app/pages/CreateReviewerFlow';
 import { LoginScreen } from '@/app/screens/LoginScreen';
 import { OnboardingScreen } from '@/app/screens/OnboardingScreen';
 import { ProgressAnalyticsPage } from '@/app/pages/ProgressAnalyticsPage';
@@ -42,6 +42,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   const [reviewerToOpenId, setReviewerToOpenId] = useState<string | null>(null);
   const [chatPrompt, setChatPrompt] = useState('');
   const [reviewersVisit, setReviewersVisit] = useState(0);
+  const [createPreset, setCreatePreset] = useState<CreateReviewerPreset>({});
   const {
     checkingAuth,
     checkingOnboarding,
@@ -89,6 +90,10 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     if (route !== 'ai-chat') {
       setChatPrompt('');
     }
+
+    if (route !== 'create-reviewer') {
+      setCreatePreset({});
+    }
   }, [route]);
 
   if (route === 'splash') {
@@ -117,6 +122,11 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     setRoute('ai-chat');
   };
 
+  const openCreateReviewer = (preset: CreateReviewerPreset = {}) => {
+    setCreatePreset(preset);
+    setRoute('create-reviewer');
+  };
+
   const handleSignOut = async () => {
     if (!currentUser?.isAnonymous) {
       await logout();
@@ -139,7 +149,8 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     return withChrome(
       <HomeDashboard
         userName={userProfile?.firstName}
-        onCreateReviewer={() => setRoute('create-reviewer')}
+        onCreateReviewer={() => openCreateReviewer()}
+        onCreateFinalExamReviewer={() => openCreateReviewer({ category: 'Final Exam Prep' })}
         onOpenReviewer={(reviewerId) => {
           setReviewerToOpenId(reviewerId);
           setRoute('reviewers');
@@ -163,14 +174,9 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   if (route === 'settings') {
     return withChrome(
       <SettingsPage
+        currentUser={currentUser}
         userProfile={userProfile}
-        onBack={() => setRoute('home')}
-        onOpenHome={() => setRoute('home')}
-        onOpenProfile={() => setRoute('profile')}
-        onOpenReviewers={() => setRoute('reviewers')}
-        onOpenCreate={() => setRoute('create-reviewer')}
-        onOpenProgress={() => setRoute('progress')}
-        onOpenAIChat={() => setRoute('ai-chat')}
+        onNavigate={navigate}
         onSignOut={handleSignOut}
       />
     );
@@ -193,8 +199,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         key={reviewersVisit}
         onBack={() => setRoute('home')}
         onOpenHome={() => setRoute('home')}
-        onCreateReviewer={() => setRoute('create-reviewer')}
-        onOpenCreate={() => setRoute('create-reviewer')}
+        onCreateReviewer={(libraryId) => openCreateReviewer({ libraryId })}
         onOpenProgress={() => setRoute('progress')}
         onOpenAIChat={() => setRoute('ai-chat')}
         initialReviewerId={reviewerToOpenId}
@@ -207,6 +212,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   if (route === 'create-reviewer') {
     return withChrome(
       <CreateReviewerFlow
+        preset={createPreset}
         onBack={() => setRoute('home')}
         onOpenHome={() => setRoute('home')}
         onOpenReviewers={() => setRoute('reviewers')}
