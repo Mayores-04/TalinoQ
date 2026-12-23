@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import { uploadLearningMaterialToCloudinary } from '@/lib/cloudinary';
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
+import { confirmSave } from '@/lib/networkService';
 
 export type MaterialStatus = 'Uploading' | 'Processing' | 'Ready' | 'Saved' | 'Failed';
 export type MaterialKind = 'document' | 'image' | 'camera' | 'link';
@@ -139,7 +140,7 @@ function mapMaterialPreview(id: string, data: Record<string, unknown>): Material
     readString(data.remoteUrl) ||
     fileName ||
     readString(data.localUri) ||
-    'Saved in Firestore';
+    'Saved to your account';
 
   return {
     id,
@@ -178,9 +179,7 @@ function explainFirebaseWriteError(error: unknown) {
       : '';
 
   if (code === 'permission-denied' || message.toLowerCase().includes('insufficient permissions')) {
-    return new Error(
-      'Firebase denied this save. Deploy the latest Firestore rules, then try again.'
-    );
+    return new Error('You do not have access to save this. Sign out, sign in again, then retry.');
   }
 
   return error;
@@ -223,12 +222,16 @@ export function subscribeToLearningMaterials(
     materialsQuery,
     (snapshot) => {
       onMaterials(
-        snapshot.docs.map((documentSnapshot) =>
-          mapMaterialPreview(
-            documentSnapshot.id,
-            documentSnapshot.data() as Record<string, unknown>
+        snapshot.docs
+          .map((documentSnapshot) =>
+            mapMaterialPreview(
+              documentSnapshot.id,
+              documentSnapshot.data() as Record<string, unknown>
+            )
           )
-        )
+          // Sorted here because a library filter plus orderBy would need a Firestore index.
+          // A material that is still saving has no server time yet, so it counts as newest.
+          .sort((a, b) => (b.createdAt ?? '9999').localeCompare(a.createdAt ?? '9999'))
       );
     },
     () => {
@@ -310,35 +313,37 @@ export async function saveLearningMaterialFileRecord({
   const uploadStatus: MaterialStatus = extractedText?.trim() ? 'Ready' : 'Saved';
 
   try {
-    materialRef = await addDoc(materialsCol, {
-      kind,
-      title: title.trim() || fileName,
-      name: fileName,
-      fileName,
-      fileType: contentType ?? sourceType,
-      fileSize: fileSize ?? cloudinaryUpload.bytes ?? null,
-      fileUrl: cloudinaryUpload.secureUrl,
-      mimeType: contentType ?? null,
-      localUri,
-      previewUri: cloudinaryUpload.secureUrl,
-      remoteUrl: cloudinaryUpload.secureUrl,
-      cloudinary: {
-        bytes: cloudinaryUpload.bytes ?? null,
-        format: cloudinaryUpload.format ?? null,
-        originalFilename: cloudinaryUpload.originalFilename ?? fileName,
-        publicId: cloudinaryUpload.publicId,
-        resourceType: cloudinaryUpload.resourceType,
-        secureUrl: cloudinaryUpload.secureUrl,
-      },
-      extractedText: extractedText?.trim() ?? '',
-      libraryId: libraryId ?? null,
-      libraryName: libraryName ?? null,
-      sourceType,
-      contentType: contentType ?? null,
-      status: uploadStatus,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    materialRef = await confirmSave(() =>
+      addDoc(materialsCol, {
+        kind,
+        title: title.trim() || fileName,
+        name: fileName,
+        fileName,
+        fileType: contentType ?? sourceType,
+        fileSize: fileSize ?? cloudinaryUpload.bytes ?? null,
+        fileUrl: cloudinaryUpload.secureUrl,
+        mimeType: contentType ?? null,
+        localUri,
+        previewUri: cloudinaryUpload.secureUrl,
+        remoteUrl: cloudinaryUpload.secureUrl,
+        cloudinary: {
+          bytes: cloudinaryUpload.bytes ?? null,
+          format: cloudinaryUpload.format ?? null,
+          originalFilename: cloudinaryUpload.originalFilename ?? fileName,
+          publicId: cloudinaryUpload.publicId,
+          resourceType: cloudinaryUpload.resourceType,
+          secureUrl: cloudinaryUpload.secureUrl,
+        },
+        extractedText: extractedText?.trim() ?? '',
+        libraryId: libraryId ?? null,
+        libraryName: libraryName ?? null,
+        sourceType,
+        contentType: contentType ?? null,
+        status: uploadStatus,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
   } catch (error) {
     throw explainFirebaseWriteError(error);
   }
@@ -388,18 +393,20 @@ export async function saveLearningMaterialLink(
   let materialRef;
 
   try {
-    materialRef = await addDoc(materialsCol, {
-      kind: 'link',
-      title: trimmedTitle || trimmedUrl,
-      url: trimmedUrl,
-      fileUrl: trimmedUrl,
-      libraryId: libraryId ?? null,
-      libraryName: libraryName ?? null,
-      sourceType: 'link',
-      status: 'Ready',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    materialRef = await confirmSave(() =>
+      addDoc(materialsCol, {
+        kind: 'link',
+        title: trimmedTitle || trimmedUrl,
+        url: trimmedUrl,
+        fileUrl: trimmedUrl,
+        libraryId: libraryId ?? null,
+        libraryName: libraryName ?? null,
+        sourceType: 'link',
+        status: 'Ready',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
   } catch (error) {
     throw explainFirebaseWriteError(error);
   }
@@ -421,6 +428,7 @@ export async function updateLearningMaterial(
   }
 
   const userId = await getMaterialUserId();
+  const materialRef = doc(firebaseDb, 'users', userId, 'learningMaterials', materialId);
   const payload: Record<string, unknown> = {
     updatedAt: serverTimestamp(),
   };
@@ -434,7 +442,7 @@ export async function updateLearningMaterial(
   if ('subtitle' in updates && updates.subtitle) payload.subtitle = updates.subtitle;
 
   try {
-    await updateDoc(doc(firebaseDb, 'users', userId, 'learningMaterials', materialId), payload);
+    await confirmSave(() => updateDoc(materialRef, payload));
   } catch (error) {
     throw explainFirebaseWriteError(error);
   }
@@ -446,9 +454,10 @@ export async function deleteLearningMaterial(materialId: string) {
   }
 
   const userId = await getMaterialUserId();
+  const materialRef = doc(firebaseDb, 'users', userId, 'learningMaterials', materialId);
 
   try {
-    await deleteDoc(doc(firebaseDb, 'users', userId, 'learningMaterials', materialId));
+    await confirmSave(() => deleteDoc(materialRef));
   } catch (error) {
     throw explainFirebaseWriteError(error);
   }

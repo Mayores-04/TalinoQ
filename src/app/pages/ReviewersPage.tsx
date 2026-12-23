@@ -30,6 +30,7 @@ import { LoadingSkeleton } from '@/components/app/LoadingSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { isStudied } from '@/lib/studyAnalytics';
 import { showAlert } from '@/lib/dialogs';
+import { getErrorMessage } from '@/lib/errorMessages';
 import {
   createLibrary,
   deleteLibrary,
@@ -647,7 +648,7 @@ function LibraryModal({
 
       onClose();
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Please try again in a moment.';
+      const message = getErrorMessage(error);
       setErrorMessage(message);
     } finally {
       setBusy(false);
@@ -671,7 +672,7 @@ function LibraryModal({
             await deleteLibrary(library.id);
             onClose();
           } catch (error) {
-            setErrorMessage(error instanceof Error ? error.message : 'Delete failed.');
+            setErrorMessage(getErrorMessage(error, 'Delete failed.'));
           } finally {
             setBusy(false);
           }
@@ -821,10 +822,7 @@ function ReviewerManagerModal({
       onUpdated(updated);
       showAlert('Reviewer updated', `${updated.title} was saved.`);
     } catch (error) {
-      showAlert(
-        'Update failed',
-        error instanceof Error ? error.message : 'Please try again in a moment.'
-      );
+      showAlert('Update failed', getErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -842,10 +840,7 @@ function ReviewerManagerModal({
             await deleteReviewer(reviewer.id);
             onDeleted();
           } catch (error) {
-            showAlert(
-              'Delete failed',
-              error instanceof Error ? error.message : 'Please try again in a moment.'
-            );
+            showAlert('Delete failed', getErrorMessage(error));
           } finally {
             setBusy(false);
           }

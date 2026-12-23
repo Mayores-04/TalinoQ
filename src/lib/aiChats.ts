@@ -20,6 +20,7 @@ import {
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
 import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import type { MaterialPreview } from '@/lib/learningMaterials';
+import { confirmSave } from '@/lib/networkService';
 
 export type AiChatMode = 'normal_chat' | 'creating_reviewer' | 'saving_material';
 export type AiChatMessageRole = 'user' | 'assistant' | 'system';
@@ -408,7 +409,7 @@ export async function saveAiChatMessage(input: SaveAiChatMessageInput) {
 
   batch.set(chatRef, chatPayload, { merge: true });
 
-  await batch.commit();
+  await confirmSave(() => batch.commit());
 
   return {
     chatId,
@@ -435,7 +436,7 @@ export async function updateAiChatLinks(
   if ('linkedSubjectId' in links) payload.linkedSubjectId = links.linkedSubjectId ?? null;
   if ('mode' in links) payload.mode = links.mode ?? 'normal_chat';
 
-  await updateDoc(doc(aiChatsCollection(userId), chatId), payload);
+  await confirmSave(() => updateDoc(doc(aiChatsCollection(userId), chatId), payload));
 }
 
 export async function deleteAiChat(chatId: string) {
@@ -446,27 +447,29 @@ export async function deleteAiChat(chatId: string) {
   for (let index = 0; index < messages.docs.length; index += 450) {
     const batch = writeBatch(firebaseDb!);
     messages.docs.slice(index, index + 450).forEach((message) => batch.delete(message.ref));
-    await batch.commit();
+    await confirmSave(() => batch.commit());
   }
 
-  await deleteDoc(doc(aiChatsCollection(userId), chatId));
+  await confirmSave(() => deleteDoc(doc(aiChatsCollection(userId), chatId)));
 }
 
 export async function createEmptyAiChat() {
   const userId = getAiChatUserId();
   const uniqueTitle = await resolveUniqueChatTitle(userId, 'New Chat');
-  const chatRef = await addDoc(aiChatsCollection(userId), {
-    userId,
-    title: uniqueTitle,
-    latestMessage: '',
-    messageCount: 0,
-    mode: 'normal_chat',
-    linkedMaterialId: null,
-    linkedReviewerId: null,
-    linkedSubjectId: null,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const chatRef = await confirmSave(() =>
+    addDoc(aiChatsCollection(userId), {
+      userId,
+      title: uniqueTitle,
+      latestMessage: '',
+      messageCount: 0,
+      mode: 'normal_chat',
+      linkedMaterialId: null,
+      linkedReviewerId: null,
+      linkedSubjectId: null,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
 
   return chatRef.id;
 }
@@ -490,13 +493,15 @@ export async function renameAiChat(chatId: string, title: string) {
     throw new Error('A chat with this title already exists. Please choose a different name.');
   }
 
-  await setDoc(
-    doc(aiChatsCollection(userId), chatId),
-    {
-      title: nextTitle,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
+  await confirmSave(() =>
+    setDoc(
+      doc(aiChatsCollection(userId), chatId),
+      {
+        title: nextTitle,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    )
   );
 }
 
@@ -513,14 +518,16 @@ export async function updateAiChatMessageContent(
     throw new Error('Chat messages cannot be empty.');
   }
 
-  await setDoc(
-    doc(aiMessagesCollection(userId, chatId), messageId),
-    {
-      content: trimmedContent,
-      ...(type ? { type } : {}),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
+  await confirmSave(() =>
+    setDoc(
+      doc(aiMessagesCollection(userId, chatId), messageId),
+      {
+        content: trimmedContent,
+        ...(type ? { type } : {}),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    )
   );
 }
 
@@ -532,20 +539,24 @@ export async function updateAiChatMessageAttachment(
 ) {
   const userId = getAiChatUserId();
 
-  await updateDoc(doc(aiMessagesCollection(userId, chatId), messageId), {
-    attachments: sanitizeForFirestore(attachmentFromMaterial(material)),
-  });
+  await confirmSave(() =>
+    updateDoc(doc(aiMessagesCollection(userId, chatId), messageId), {
+      attachments: sanitizeForFirestore(attachmentFromMaterial(material)),
+    })
+  );
 }
 
 export async function updateAiChatLatestMessage(chatId: string, latestMessage: string) {
   const userId = getAiChatUserId();
 
-  await setDoc(
-    doc(aiChatsCollection(userId), chatId),
-    {
-      latestMessage: latestMessage.trim().slice(0, 180),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
+  await confirmSave(() =>
+    setDoc(
+      doc(aiChatsCollection(userId), chatId),
+      {
+        latestMessage: latestMessage.trim().slice(0, 180),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    )
   );
 }

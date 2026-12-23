@@ -1,4 +1,5 @@
 import { appendFileToForm } from '@/lib/localFiles';
+import { fetchWithTimeout } from '@/lib/networkService';
 
 export type CloudinaryUploadResourceType = 'image' | 'video' | 'raw';
 
@@ -29,20 +30,14 @@ function getResourceType(value: unknown): CloudinaryUploadResourceType {
 }
 
 function getCloudinaryErrorMessage(payload: unknown) {
-  if (payload && typeof payload === 'object' && 'error' in payload) {
-    const error = (payload as { error?: { message?: unknown } }).error;
-    const message = readString(error?.message);
+  const message = readString((payload as { error?: { message?: unknown } } | null)?.error?.message);
 
-    if (message) {
-      if (message.toLowerCase().includes('upload preset')) {
-        return `Cloudinary upload preset "${uploadPreset}" is not ready. Create it as an unsigned upload preset in Cloudinary, then restart the app.`;
-      }
-
-      return message;
-    }
+  if (/file size too large/i.test(message)) {
+    return 'This file is too large. Please upload a file smaller than 10 MB.';
   }
 
-  return 'Cloudinary upload failed.';
+  console.warn(`Cloudinary upload failed: ${message}`);
+  return 'The file could not be uploaded right now. Please try again in a moment.';
 }
 
 export async function uploadLearningMaterialToCloudinary({
@@ -56,16 +51,6 @@ export async function uploadLearningMaterialToCloudinary({
   folder: string;
   uri: string;
 }) {
-  if (!cloudName) {
-    throw new Error('Cloudinary cloud name is missing.');
-  }
-
-  if (!uploadPreset) {
-    throw new Error(
-      'Cloudinary upload preset is missing. Add EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET with an unsigned upload preset.'
-    );
-  }
-
   const formData = new FormData();
 
   await appendFileToForm(formData, 'file', {
@@ -76,10 +61,14 @@ export async function uploadLearningMaterialToCloudinary({
   formData.append('upload_preset', uploadPreset);
   formData.append('folder', folder);
 
-  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
-    body: formData,
-    method: 'POST',
-  });
+  const response = await fetchWithTimeout(
+    `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`,
+    {
+      body: formData,
+      method: 'POST',
+    },
+    120_000
+  );
 
   const payload = (await response.json()) as Record<string, unknown>;
 

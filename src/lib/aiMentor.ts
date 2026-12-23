@@ -1,6 +1,8 @@
 import { getFunctions, httpsCallable } from 'firebase/functions';
 
+import { AI_UNAVAILABLE_MESSAGE, getAiErrorMessage, OFFLINE_MESSAGE } from '@/lib/errorMessages';
 import { firebaseApp, firebaseAuth } from '@/lib/firebase';
+import { fetchWithTimeout } from '@/lib/networkService';
 
 export type AiMentorMessage = {
   role: 'user' | 'assistant';
@@ -56,13 +58,12 @@ export async function askTalinoqMentor(
   }
 
   if (process.env.EXPO_PUBLIC_USE_FIREBASE_AI !== 'true') {
-    throw new Error(
-      'AI proxy URL is missing. Deploy the free Cloudflare Worker and add EXPO_PUBLIC_AI_PROXY_URL to .env.'
-    );
+    console.warn('EXPO_PUBLIC_AI_PROXY_URL is missing. See the README to set up the AI proxy.');
+    throw new Error(AI_UNAVAILABLE_MESSAGE);
   }
 
   if (!firebaseApp) {
-    throw new Error('Firebase is not initialized. Check your app Firebase configuration.');
+    throw new Error(AI_UNAVAILABLE_MESSAGE);
   }
 
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
@@ -82,19 +83,30 @@ async function askTalinoqMentorProxy(proxyUrl: string, messages: AiMentorMessage
     throw new Error('Please sign in before using the AI mentor.');
   }
 
-  const token = await currentUser.getIdToken();
-  const response = await fetch(proxyUrl, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({ messages, mode }),
-  });
+  let response: Response;
+
+  try {
+    const token = await currentUser.getIdToken();
+    response = await fetchWithTimeout(
+      proxyUrl,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ messages, mode }),
+      },
+      90_000
+    );
+  } catch {
+    throw new Error(OFFLINE_MESSAGE);
+  }
+
   const payload = await readAiProxyPayload(response);
 
   if (!response.ok) {
-    throw new Error(payload.error || 'AI mentor is unavailable right now. Please try again.');
+    throw new Error(getAiErrorMessage(response.status, payload.error));
   }
 
   if (!payload.message) {
