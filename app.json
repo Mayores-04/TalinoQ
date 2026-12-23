@@ -3,28 +3,31 @@
     "name": "TalinoQ",
     "slug": "talinoq-051726",
     "version": "1.0.0",
-
     "web": {
       "favicon": "./assets/favicon.png"
     },
-
     "experiments": {
       "tsconfigPaths": true
     },
-
-    "plugins": [],
+    "plugins": [
+      "expo-web-browser",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TalinoQ uses your photos to add study materials to your reviewers.",
+          "cameraPermission": "TalinoQ uses your camera to scan notes and handouts."
+        }
+      ]
+    ],
     "extra": {
       "firebaseProjectId": "talinoq-051726",
       "firebaseProjectNumber": "441985791475",
       "firebaseAndroidAppId": "1:441985791475:android:6c52ce51a209cacd5fce86"
     },
-
     "orientation": "portrait",
     "icon": "./assets/LightModeStandAloneAppIcon.png",
     "scheme": "talinoq",
-
     "userInterfaceStyle": "light",
-
     "splash": {
       "image": "./assets/LightModeAppLogo.png",
       "resizeMode": "contain",
