@@ -54,7 +54,7 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
     setMessage(nextMessage);
   }, []);
 
-  const { canUseGoogle, signInWithGoogle } = useGoogleSignIn({
+  const { isGoogleConfigured, isGoogleReady, signInWithGoogle } = useGoogleSignIn({
     onError: showError,
     onSuccess: showSuccess,
   });
@@ -98,8 +98,8 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
 
     setMessage(undefined);
 
-    if (!canUseGoogle) {
-      showError('Google sign-in is not available yet. Log in with your email instead.');
+    if (!isGoogleReady) {
+      showError('Google sign-in is still loading. Please try again in a moment.');
       return;
     }
 
@@ -174,9 +174,11 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
             <Divider className="flex-1" />
           </HStack>
 
-          <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
-            <ButtonText className="text-xs">Continue with Google</ButtonText>
-          </Button>
+          {isGoogleConfigured ? (
+            <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
+              <ButtonText className="text-xs">Continue with Google</ButtonText>
+            </Button>
+          ) : null}
 
           <Button action="positive" onPress={handleGuest} isDisabled={isBusy}>
             <ButtonIcon as={UserRoundPlus} color="#064e3b" />

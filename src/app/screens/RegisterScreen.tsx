@@ -51,7 +51,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     setMessage(nextMessage);
   }, []);
 
-  const { canUseGoogle, signInWithGoogle } = useGoogleSignIn({
+  const { isGoogleConfigured, isGoogleReady, signInWithGoogle } = useGoogleSignIn({
     onError: showError,
     onSuccess: showSuccess,
   });
@@ -78,8 +78,8 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
 
     setMessage(undefined);
 
-    if (!canUseGoogle) {
-      showError('Google sign-up is not available yet. Use your email instead.');
+    if (!isGoogleReady) {
+      showError('Google sign-in is still loading. Please try again in a moment.');
       return;
     }
 
@@ -199,18 +199,22 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
           </Button>
         </HStack>
 
-        <HStack className="items-center gap-3">
-          <Divider className="flex-1" />
-          <Text className="text-[11px] font-semibold uppercase text-slate-500">
-            or register with
-          </Text>
-          <Divider className="flex-1" />
-        </HStack>
+        {isGoogleConfigured ? (
+          <>
+            <HStack className="items-center gap-3">
+              <Divider className="flex-1" />
+              <Text className="text-[11px] font-semibold uppercase text-slate-500">
+                or register with
+              </Text>
+              <Divider className="flex-1" />
+            </HStack>
 
-        <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
-          <Text className="text-sm font-bold text-slate-500">G</Text>
-          <ButtonText>Google</ButtonText>
-        </Button>
+            <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
+              <Text className="text-sm font-bold text-slate-500">G</Text>
+              <ButtonText>Google</ButtonText>
+            </Button>
+          </>
+        ) : null}
 
         <Text className="px-3 text-center text-[11px] leading-4 text-slate-500">
           By creating an account, you agree to use TalinoQ responsibly and review AI-generated
