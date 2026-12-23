@@ -33,6 +33,7 @@ import { subscribeToLibraries } from '@/lib/libraries';
 import { getCachedReviewers, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
 import { buildStudyAnalytics } from '@/lib/studyAnalytics';
 import { showAlert } from '@/lib/dialogs';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { markUserProfileSynced, updateUserProfileDetails, type UserProfile } from '@/lib/firebase';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
@@ -109,10 +110,7 @@ export function UserProfilePage({
       await updateUserProfileDetails(currentUser, { displayName, firstName });
       setPanelMode(null);
     } catch (error) {
-      showAlert(
-        'Unable to save profile',
-        error instanceof Error ? error.message : 'Please try again in a moment.'
-      );
+      showAlert('Unable to save profile', getErrorMessage(error));
     } finally {
       setIsSaving(false);
     }
@@ -133,10 +131,7 @@ export function UserProfilePage({
       }
     } catch (error) {
       if (notify) {
-        showAlert(
-          'Unable to sync',
-          error instanceof Error ? error.message : 'Please try again in a moment.'
-        );
+        showAlert('Unable to sync', getErrorMessage(error));
       }
     }
   };
@@ -354,7 +349,7 @@ export function UserProfilePage({
               <View style={styles.modalBody}>
                 <DataMetric label="Saved reviewers" value={`${analytics.reviewerCount}`} />
                 <DataMetric label="Libraries" value={`${libraryCount}`} />
-                <DataMetric label="Account document" value={currentUser ? 'Connected' : 'Guest'} />
+                <DataMetric label="Cloud account" value={currentUser ? 'Connected' : 'Guest'} />
               </View>
             ) : null}
 

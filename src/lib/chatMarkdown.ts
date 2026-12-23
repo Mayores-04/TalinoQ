@@ -1,5 +1,15 @@
 export type ChatTextSegment = { text: string; bold: boolean };
 
+/** One line of plain text for lists, where bold and headings are not drawn. */
+export function getChatPreview(message: string) {
+  return parseChatMarkdown(message)
+    .map((segment) => segment.text)
+    .join('')
+    .replace(/\*\*(?=\S)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Turns the small part of Markdown the AI uses (bold, headings, bullets and inline code) into
  * text segments. Anything else, such as 2 * 3 or snake_case, is left exactly as written.

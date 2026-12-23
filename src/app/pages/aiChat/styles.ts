@@ -52,7 +52,7 @@ export const styles = StyleSheet.create({
   },
   headerAvatar: {
     height: 42,
-    width: 72,
+    width: 48,
   },
   headerCopy: {
     flex: 1,
@@ -87,6 +87,7 @@ export const styles = StyleSheet.create({
   },
   headerSubtitle: {
     color: '#64748b',
+    flexShrink: 1,
     fontSize: 11,
     fontWeight: '800',
   },

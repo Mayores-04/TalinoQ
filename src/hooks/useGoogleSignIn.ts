@@ -49,7 +49,7 @@ export function useGoogleSignIn({ onError, onSuccess }: UseGoogleSignInOptions) 
     const idToken = response.params.id_token;
 
     if (!idToken) {
-      onError('Google sign-in did not return an ID token. Check the OAuth client ID setup.');
+      onError('Google sign-in did not finish. Please try again.');
       return;
     }
 
@@ -61,7 +61,9 @@ export function useGoogleSignIn({ onError, onSuccess }: UseGoogleSignInOptions) 
   }, [onError, onSuccess, response]);
 
   return {
-    canUseGoogle: Boolean(request && isGoogleConfigured),
+    /** False when this build has no Google client ID, so the button should not be shown. */
+    isGoogleConfigured,
+    isGoogleReady: Boolean(request),
     signInWithGoogle: () => promptAsync(),
   };
 }

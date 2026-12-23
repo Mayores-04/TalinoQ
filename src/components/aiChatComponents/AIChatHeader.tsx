@@ -43,7 +43,10 @@ export function AIChatHeader({
       </TouchableOpacity>
 
       <View style={styles.headerIdentity}>
-        <Image source={AI_LOGO} resizeMode="contain" style={styles.headerAvatar} />
+        {/* The cancel button needs this space while a flow is running. */}
+        {isFlowActive ? null : (
+          <Image source={AI_LOGO} resizeMode="contain" style={styles.headerAvatar} />
+        )}
         <View style={styles.headerCopy}>
           {isEditingTitle ? (
             <TextInput
@@ -68,7 +71,9 @@ export function AIChatHeader({
           )}
           <View style={styles.statusRow}>
             <View style={styles.statusDot} />
-            <Text style={styles.headerSubtitle}>Scan. Review. Improve.</Text>
+            <Text style={styles.headerSubtitle} numberOfLines={1}>
+              Scan. Review. Improve.
+            </Text>
           </View>
         </View>
       </View>

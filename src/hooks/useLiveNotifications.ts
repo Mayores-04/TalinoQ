@@ -255,7 +255,7 @@ export function useLiveNotifications(refreshToken = 0): LiveNotificationsState {
     summaryTitle:
       unreadCount > 0
         ? `${unreadCount} new study update${unreadCount === 1 ? '' : 's'}`
-        : notificationState.summaryTitle,
+        : 'You are all caught up',
     summarySubtitle: notificationState.summarySubtitle,
     hasLoadedAll: Object.values(loadedFlags).every(Boolean),
     markAllAsRead,

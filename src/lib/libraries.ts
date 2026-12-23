@@ -17,6 +17,7 @@ import {
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
+import { assertOnline, confirmSave } from '@/lib/networkService';
 
 export type LibraryColor = '#004f4c' | '#007a80' | '#020a68' | '#7c3aed' | '#ee845e';
 
@@ -60,6 +61,14 @@ function reviewersCollection(userId: string) {
   }
 
   return collection(firebaseDb, 'users', userId, 'reviewers');
+}
+
+function materialsCollection(userId: string) {
+  if (!firebaseDb) {
+    throw new Error('Firebase database is not initialized');
+  }
+
+  return collection(firebaseDb, 'users', userId, 'learningMaterials');
 }
 
 function getLibraryUserId() {
@@ -195,6 +204,7 @@ export function getCachedLibraries() {
 
 export async function createLibrary(input: CreateLibraryInput) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const draft = validateLibraryInput(input);
   const duplicateQuery = query(
     librariesCollection(userId),
@@ -207,15 +217,17 @@ export async function createLibrary(input: CreateLibraryInput) {
     throw new Error('A library with this name already exists.');
   }
 
-  const docRef = await addDoc(librariesCollection(userId), {
-    userId,
-    ...draft,
-    reviewerCount: 0,
-    materialCount: 0,
-    sortOrder: Date.now(),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  });
+  const docRef = await confirmSave(() =>
+    addDoc(librariesCollection(userId), {
+      userId,
+      ...draft,
+      reviewerCount: 0,
+      materialCount: 0,
+      sortOrder: Date.now(),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  );
   const created = await getDoc(docRef);
 
   if (!created.exists()) {
@@ -227,6 +239,7 @@ export async function createLibrary(input: CreateLibraryInput) {
 
 export async function updateLibrary(libraryId: string, input: CreateLibraryInput) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const draft = validateLibraryInput(input);
   const duplicateQuery = query(
     librariesCollection(userId),
@@ -240,14 +253,17 @@ export async function updateLibrary(libraryId: string, input: CreateLibraryInput
     throw new Error('A library with this name already exists.');
   }
 
-  await updateDoc(doc(librariesCollection(userId), libraryId), {
-    ...draft,
-    updatedAt: serverTimestamp(),
-  });
+  await confirmSave(() =>
+    updateDoc(doc(librariesCollection(userId), libraryId), {
+      ...draft,
+      updatedAt: serverTimestamp(),
+    })
+  );
 }
 
 export async function deleteLibrary(libraryId: string) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const reviewersSnapshot = await getDocs(
     query(reviewersCollection(userId), where('libraryId', '==', libraryId), limit(1))
   );
@@ -256,5 +272,21 @@ export async function deleteLibrary(libraryId: string) {
     throw new Error('Move or delete reviewers in this library before deleting it.');
   }
 
-  await deleteDoc(doc(librariesCollection(userId), libraryId));
+  // Files saved in this library stay available under "No Library" instead of disappearing.
+  const materials = await getDocs(
+    query(materialsCollection(userId), where('libraryId', '==', libraryId))
+  );
+
+  await confirmSave(() =>
+    Promise.all(
+      materials.docs.map((material) =>
+        updateDoc(material.ref, {
+          libraryId: null,
+          libraryName: null,
+          updatedAt: serverTimestamp(),
+        })
+      )
+    )
+  );
+  await confirmSave(() => deleteDoc(doc(librariesCollection(userId), libraryId)));
 }

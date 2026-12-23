@@ -4,9 +4,9 @@ const messages: Record<string, string> = {
   'auth/invalid-email': 'Enter a valid email address.',
   'auth/network-request-failed': 'No connection. Check your internet and try again.',
   'auth/operation-not-allowed':
-    'This sign-in method is turned off. Enable it in Firebase Authentication.',
+    'This sign-in method is not available right now. Try another way to sign in.',
   'auth/admin-restricted-operation':
-    'Guest sign-in is turned off. Enable Anonymous sign-in in Firebase Authentication.',
+    'Guest sign-in is not available right now. Create a free account instead.',
   'auth/too-many-requests': 'Too many attempts. Wait a few minutes and try again.',
   'auth/user-disabled': 'This account has been disabled.',
   'auth/user-not-found': 'Incorrect email or password.',

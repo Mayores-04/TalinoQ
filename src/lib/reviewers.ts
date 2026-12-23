@@ -20,6 +20,7 @@ import {
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
 import { MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
+import { assertOnline, confirmSave } from '@/lib/networkService';
 
 export type ReviewerDifficulty = 'Easy' | 'Medium' | 'Hard';
 export type ReviewerStatus = 'Ready' | 'Exported';
@@ -209,11 +210,13 @@ function normalizeQuestionCounts(value: ReviewerQuestionConfig[]) {
 }
 
 function buildTags(subject: string, category: string) {
-  return [subject, category]
+  const words = [subject, category]
     .flatMap((value) => value.split(/[\s/-]+/))
     .map((value) => value.trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, 5);
+    .filter(Boolean);
+
+  // The subject and category are often both the library name.
+  return Array.from(new Set(words)).slice(0, 5);
 }
 
 function normalizeGeneratedQuestions(value: unknown): ReviewerQuestion[] {
@@ -394,7 +397,7 @@ function mapReviewerDocument(
       ? normalizeQuestionCounts(data.questionCounts as ReviewerQuestionConfig[])
       : [],
     sourceMaterialIds: readStringArray(data.sourceMaterialIds),
-    tags: readStringArray(data.tags),
+    tags: Array.from(new Set(readStringArray(data.tags))),
     generatedQuestions: normalizeGeneratedQuestions(data.generatedQuestions),
     exportSettings,
     lastQuizScore: readOptionalNumber(data.lastQuizScore),
@@ -449,6 +452,7 @@ export function getCachedReviewers() {
 
 export async function createReviewer(input: CreateReviewerInput) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
   const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
@@ -495,7 +499,7 @@ export async function createReviewer(input: CreateReviewerInput) {
     });
   }
 
-  await batch.commit();
+  await confirmSave(() => batch.commit());
 
   const created = await getDoc(reviewerRef);
   if (!created.exists()) {
@@ -518,6 +522,7 @@ export async function fetchReviewer(reviewerId: string) {
 
 export async function updateReviewer(reviewerId: string, input: CreateReviewerInput) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
   const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
@@ -570,7 +575,7 @@ export async function updateReviewer(reviewerId: string, input: CreateReviewerIn
     userId,
   });
 
-  await batch.commit();
+  await confirmSave(() => batch.commit());
 
   return fetchReviewer(reviewerId);
 }
@@ -600,6 +605,7 @@ export async function updateReviewerStudyProgress(
 
 export async function deleteReviewer(reviewerId: string) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const reviewerRef = doc(reviewersCollection(userId), reviewerId);
   const currentSnapshot = await getDoc(reviewerRef);
@@ -621,5 +627,5 @@ export async function deleteReviewer(reviewerId: string) {
     });
   }
 
-  await batch.commit();
+  await confirmSave(() => batch.commit());
 }

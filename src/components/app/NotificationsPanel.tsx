@@ -135,7 +135,7 @@ export function NotificationsPanel({ onOpenRoute }: NotificationsPanelProps) {
             </View>
             <View style={styles.loadingTextBlock}>
               <Text style={styles.loadingTitle}>Syncing live updates</Text>
-              <Text style={styles.loadingSubtitle}>Pulling your latest Firestore data now.</Text>
+              <Text style={styles.loadingSubtitle}>Getting your latest updates.</Text>
             </View>
           </View>
         ) : notifications.length === 0 ? (
@@ -443,6 +443,7 @@ const styles = StyleSheet.create({
   },
   notificationTitle: {
     color: '#0f172a',
+    flexShrink: 1,
     fontSize: 15,
     fontWeight: '800',
   },

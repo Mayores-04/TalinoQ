@@ -6,6 +6,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -32,6 +33,7 @@ import { isSimilarAnswer, normalizeAnswer } from '@/lib/answerMatching';
 import { getCorrectAnswer, getEnumerationAnswers, isMultipleChoice } from '@/lib/reviewerQuestions';
 import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { showAlert } from '@/lib/dialogs';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { subscribeToNetworkStatus } from '@/lib/networkService';
 import { notifyNotificationRead } from '@/hooks/useLiveNotifications';
 import {
@@ -74,6 +76,9 @@ const modeTabs: {
   { icon: ListChecks, label: 'List', mode: 'enumeration' },
   { icon: FileText, label: 'Essay', mode: 'essay' },
 ];
+
+/** One essay for every question would take hours, so ask for a few different topics. */
+const MAX_ESSAY_TOPICS = 5;
 
 export function ReviewerStudyPage({
   initialMode = 'quiz',
@@ -152,7 +157,7 @@ export function ReviewerStudyPage({
     } catch (error) {
       showAlert(
         'Progress not saved',
-        error instanceof Error ? error.message : 'Your answers stayed on this device for now.'
+        getErrorMessage(error, 'Your answers stayed on this device for now.')
       );
     } finally {
       setSavingProgress(false);
@@ -385,11 +390,7 @@ export function ReviewerStudyPage({
 
       {mode !== 'review' ? (
         <View style={styles.studyControls}>
-          <ScrollView
-            horizontal
-            style={styles.modeScroll}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.modeRow}>
+          <View style={styles.modeRow}>
             {availableTabs.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.mode;
@@ -409,7 +410,7 @@ export function ReviewerStudyPage({
                 </TouchableOpacity>
               );
             })}
-          </ScrollView>
+          </View>
 
           <View style={styles.progressHeader}>
             <Text style={styles.progressLabel}>
@@ -670,13 +671,16 @@ function FlashcardView({
   onMark: (known: boolean) => void;
   question: ReviewerQuestion;
 }) {
+  // Leaves room for the header, the two buttons and the bottom bar, so no card needs scrolling.
+  const minHeight = Math.max(240, useWindowDimensions().height - 520);
+
   return (
     <View>
-      <TouchableOpacity activeOpacity={0.9} onPress={onFlip} style={styles.flashcard}>
-        <View style={styles.flashcardTopRow}>
-          <Text style={styles.flashcardSideLabel}>{flipped ? 'Answer' : 'Prompt'}</Text>
-          <Text style={styles.flashcardSparkle}>*</Text>
-        </View>
+      <TouchableOpacity
+        activeOpacity={0.9}
+        onPress={onFlip}
+        style={[styles.flashcard, { minHeight }]}>
+        <Text style={styles.flashcardSideLabel}>{flipped ? 'Answer' : 'Prompt'}</Text>
         <View style={styles.flashcardBody}>
           <Text style={flipped ? styles.flashcardAnswer : styles.flashcardTitle}>
             {flipped ? getCorrectAnswer(question) : question.prompt}
@@ -852,6 +856,14 @@ function getModeQuestions(questions: ReviewerQuestion[], mode: ReviewerStudyMode
     return questions.filter((question) => getEnumerationAnswers(question).length > 0);
   }
 
+  if (mode === 'essay') {
+    const concepts = questions.map((question) => question.concept);
+
+    return questions
+      .filter((question, index) => concepts.indexOf(question.concept) === index)
+      .slice(0, MAX_ESSAY_TOPICS);
+  }
+
   return questions;
 }
 
@@ -978,29 +990,20 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     zIndex: 10,
   },
-  modeScroll: {
-    flexGrow: 0,
-    maxHeight: 76,
-  },
   modeRow: {
-    alignItems: 'center',
-    gap: 10,
-    minHeight: 72,
-    paddingBottom: 8,
+    flexDirection: 'row',
+    gap: 8,
     paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
     paddingTop: 12,
   },
   modeChip: {
     alignItems: 'center',
     backgroundColor: '#eaf6f7',
-    borderRadius: 999,
-    flexDirection: 'row',
-    gap: 6,
-    height: 48,
+    borderRadius: 16,
+    flex: 1,
+    gap: 4,
+    height: 56,
     justifyContent: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 10,
-    width: 104,
   },
   modeChipActive: {
     backgroundColor: '#004f4c',
@@ -1009,7 +1012,6 @@ const styles = StyleSheet.create({
     color: '#004f4c',
     fontSize: 12,
     fontWeight: '900',
-    maxWidth: 66,
     textAlign: 'center',
   },
   modeTextActive: {
@@ -1235,16 +1237,10 @@ const styles = StyleSheet.create({
     borderColor: '#dce8f1',
     borderRadius: 18,
     borderWidth: 1,
-    minHeight: 420,
     padding: 24,
     shadowColor: '#002b3a',
     shadowOpacity: 0.08,
     shadowRadius: 16,
-  },
-  flashcardTopRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
   },
   flashcardSideLabel: {
     color: '#007a80',
@@ -1252,10 +1248,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 0.4,
     textTransform: 'uppercase',
-  },
-  flashcardSparkle: {
-    color: '#a4b4c8',
-    fontSize: 20,
   },
   flashcardBody: {
     alignItems: 'center',

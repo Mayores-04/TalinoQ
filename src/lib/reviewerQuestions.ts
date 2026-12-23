@@ -33,8 +33,10 @@ export function getEnumerationAnswers(question: ReviewerQuestion) {
     return [];
   }
 
-  const items = (question.answer ?? '')
-    .split(/[,;\n]/)
+  const answer = question.answer ?? '';
+  // Dates such as "June 12, 1898" hold commas, so those only split older lists without semicolons.
+  const items = answer
+    .split(/[;\n]/.test(answer) ? /[;\n]/ : /,/)
     .map((item) => item.trim())
     .filter(Boolean);
 
@@ -63,7 +65,7 @@ function parseQuestion(value: unknown): ReviewerQuestion | null {
 
   const raw = value as Record<string, unknown>;
   const prompt = readText(raw.prompt) || readText(raw.question);
-  const answer = readText(raw.answer);
+  const answer = readText(Array.isArray(raw.answer) ? raw.answer.join('; ') : raw.answer);
 
   if (!prompt) {
     return null;

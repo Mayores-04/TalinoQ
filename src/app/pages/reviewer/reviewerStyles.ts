@@ -386,7 +386,6 @@ export const styles = StyleSheet.create({
   materialsPreviewBody: { flex: 1 },
   materialsPreviewTitle: { color: '#172033', fontSize: 12, fontWeight: '900' },
   materialsPreviewMeta: { color: '#64748b', fontSize: 10, lineHeight: 14, marginTop: 2 },
-  materialsPreviewUrl: { color: '#008c84', fontSize: 10, marginTop: 4 },
   materialsPreviewStatus: {
     alignSelf: 'flex-start',
     backgroundColor: '#eef5fa',

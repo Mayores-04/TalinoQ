@@ -17,7 +17,12 @@ export function isSimilarAnswer(answer: string, expected: string) {
     return false;
   }
 
-  if (given === target || ` ${given} `.includes(` ${target} `)) {
+  const compact = (value: string) => value.replace(/ /g, '');
+
+  // "Lapu-Lapu" and "Lapulapu", or "photo synthesis", are the same answer, but "1.4" and "14" are not.
+  const sameLetters = /\p{L}/u.test(target) && compact(given) === compact(target);
+
+  if (given === target || sameLetters || ` ${given} `.includes(` ${target} `)) {
     return true;
   }
 

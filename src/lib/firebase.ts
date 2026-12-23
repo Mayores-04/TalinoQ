@@ -26,6 +26,7 @@ import {
   setDoc,
   type Firestore,
 } from 'firebase/firestore';
+import { confirmSave } from '@/lib/networkService';
 
 const projectId = 'talinoq-051726';
 const messagingSenderId = '441985791475';
@@ -207,16 +208,19 @@ export async function updateUserProfileDetails(
   }
 
   if (firebaseDb) {
-    await setDoc(
-      doc(firebaseDb, 'users', user.uid),
-      {
-        displayName,
-        firstName,
-        email: user.email ?? null,
-        photoURL: user.photoURL ?? null,
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
+    const profileRef = doc(firebaseDb, 'users', user.uid);
+    await confirmSave(() =>
+      setDoc(
+        profileRef,
+        {
+          displayName,
+          firstName,
+          email: user.email ?? null,
+          photoURL: user.photoURL ?? null,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      )
     );
   }
 }
@@ -226,13 +230,16 @@ export async function markUserProfileSynced(user: User) {
     return;
   }
 
-  await setDoc(
-    doc(firebaseDb, 'users', user.uid),
-    {
-      lastSyncedAt: new Date().toISOString(),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true }
+  const profileRef = doc(firebaseDb, 'users', user.uid);
+  await confirmSave(() =>
+    setDoc(
+      profileRef,
+      {
+        lastSyncedAt: new Date().toISOString(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    )
   );
 }
 

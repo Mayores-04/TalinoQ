@@ -1,7 +1,7 @@
 import type { FileMaterialKind, MaterialSourceType } from '@/lib/learningMaterials';
 import { readFileAsText } from '@/lib/localFiles';
 import { extractTextFromFile } from '@/lib/ocrService';
-import { extractPdfTextFromLocal } from '@/lib/pdfExtraction';
+import { extractPdfText } from '@/lib/pdfExtraction';
 
 export type PickedMaterialFile = {
   uri: string;
@@ -16,7 +16,8 @@ export type MaterialExtractionResult = {
   sourceType: MaterialSourceType;
 };
 
-const maxUploadBytes = 20 * 1024 * 1024;
+// Cloudinary's free plan refuses files over 10 MB.
+const maxUploadBytes = 10 * 1024 * 1024;
 
 const allowedMimeTypes = new Set([
   'application/pdf',
@@ -49,7 +50,7 @@ export function validatePickedMaterial(file: PickedMaterialFile) {
   }
 
   if (file.size && file.size > maxUploadBytes) {
-    throw new Error('This file is too large. Please upload a file smaller than 20 MB.');
+    throw new Error('This file is too large. Please upload a file smaller than 10 MB.');
   }
 
   return sourceType;
@@ -77,11 +78,7 @@ export async function extractPickedMaterialText(
   }
 
   if (sourceType === 'pdf') {
-    const extraction = await extractPdfTextFromLocal({
-      uri: file.uri,
-      fileName: file.name,
-      fileSize: file.size,
-    });
+    const extraction = await extractPdfText(file.uri);
 
     return {
       extractedText: extraction.text,

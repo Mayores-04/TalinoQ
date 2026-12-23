@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Check, Clock3, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react-native';
 import type { AiChatRecord } from '@/lib/aiChats';
+import { getChatPreview } from '@/lib/chatMarkdown';
 import { formatChatDate } from '@/app/pages/aiChat/helpers';
 import { styles } from '@/app/pages/aiChat/styles';
 
@@ -158,7 +159,7 @@ export function ChatHistoryModal({
                             </Text>
                           )}
                           <Text style={styles.historyItemPreview} numberOfLines={2}>
-                            {chat.latestMessage || 'No messages yet'}
+                            {getChatPreview(chat.latestMessage) || 'No messages yet'}
                           </Text>
                           <Text style={styles.historyItemMeta}>
                             {formatChatDate(chat.updatedAt)} - {chat.messageCount} message

@@ -14,6 +14,10 @@ type ForgotPasswordScreenProps = {
   onLogin: () => void;
 };
 
+/** Worded the same whether or not the account exists, so nobody can look up who uses TalinoQ. */
+const RESET_SENT_MESSAGE =
+  'If this email has an account, a reset link is on its way. Check your inbox and spam folder.';
+
 export function ForgotPasswordScreen({ onLogin }: ForgotPasswordScreenProps) {
   const [email, setEmail] = useState('');
   const [isBusy, setIsBusy] = useState(false);
@@ -33,8 +37,14 @@ export function ForgotPasswordScreen({ onLogin }: ForgotPasswordScreenProps) {
     try {
       await resetPassword(normalizedEmail);
       setTone('success');
-      setMessage('Reset link sent. Check your inbox for the next step.');
+      setMessage(RESET_SENT_MESSAGE);
     } catch (error) {
+      if ((error as { code?: string }).code === 'auth/user-not-found') {
+        setTone('success');
+        setMessage(RESET_SENT_MESSAGE);
+        return;
+      }
+
       setTone('error');
       setMessage(getAuthErrorMessage(error, 'Unable to send reset link right now.'));
     } finally {

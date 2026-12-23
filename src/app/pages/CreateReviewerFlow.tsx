@@ -29,6 +29,7 @@ import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { exportReviewerFile } from '@/lib/reviewerExport';
 import { getAvailableTitle, getCorrectAnswer, MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
 import { showAlert } from '@/lib/dialogs';
+import { getErrorMessage } from '@/lib/errorMessages';
 import { subscribeToLibraries, type LibraryRecord } from '@/lib/libraries';
 import { fetchLearningMaterialsByIds, type MaterialPreview } from '@/lib/learningMaterials';
 import {
@@ -42,7 +43,8 @@ import {
   type ReviewerRecord,
   type ReviewerStatus,
 } from '@/lib/reviewers';
-import { generateReviewerQuestionsWithAi } from '@/lib/reviewerAi';
+import { generateReviewerQuestionsWithAi, MAX_SOURCE_LENGTH } from '@/lib/reviewerAi';
+import { combineSources } from '@/lib/sourceText';
 import { ReviewerStudyPage, type ReviewerStudyMode } from '@/app/pages/reviewer/ReviewerStudyPage';
 import {
   buildCalculatedStudyContext,
@@ -61,7 +63,7 @@ type CreateReviewerFlowProps = {
   onOpenHome: () => void;
   onOpenReviewers: () => void;
   onOpenProgress: () => void;
-  onOpenAIChat: () => void;
+  onOpenAIChat: (prompt?: string) => void;
 };
 
 type FlowStep = 'setup' | 'materials' | 'extracting' | 'questions' | 'export' | 'detail';
@@ -121,9 +123,6 @@ const recommendedMixes: Record<Difficulty, Record<string, number>> = {
 };
 
 const categories = ['Midterm Prep', 'Final Exam Prep', 'Board Exam', 'Lecture Review'];
-function getErrorMessage(error: unknown) {
-  return error instanceof Error ? error.message : 'Please try again in a moment.';
-}
 
 function mergeSuggestion(suggestions: string[], currentValue: string) {
   const cleanedValue = currentValue.trim();
@@ -302,7 +301,7 @@ export function CreateReviewerFlow({
         ...buildReviewerInput(),
         estimatedItems,
         sourceContent: extractionSummary?.readableCount ? extractionSummary.sourceText : '',
-        topic: extractionSummary?.materials.map((material) => material.title).join(', '),
+        topic: getSourceTopic(extractionSummary?.materials ?? []),
         calculatedContext,
       });
       setGeneratedQuestions(aiQuestions);
@@ -491,7 +490,7 @@ export function CreateReviewerFlow({
         subject={effectiveSubject}
         onEdit={() => setStep('setup')}
         onExport={() => setStep('export')}
-        onOpenAIChat={onOpenAIChat}
+        onOpenAIChat={() => onOpenAIChat(buildImprovePrompt(createdReviewer, reviewerTitle))}
         onStartQuiz={() => {
           if (createdReviewer) {
             setStudyMode('quiz');
@@ -554,7 +553,10 @@ async function buildExtractionSummary({
 }): Promise<ExtractionSummary> {
   const materials = materialIds.length > 0 ? await fetchLearningMaterialsByIds(materialIds) : [];
   const readableMaterials = materials.filter((material) => material.extractedText?.trim());
-  const sourceText = buildSourceText(materials);
+  const sourceText = combineSources(
+    materials.map(({ title, extractedText = '' }) => ({ title, text: extractedText })),
+    MAX_SOURCE_LENGTH
+  );
   const readableText = readableMaterials.map((material) => material.extractedText).join('\n');
   const detectedTopics = detectTopics(
     readableText || materials.map((material) => material.title).join('\n')
@@ -574,7 +576,7 @@ async function buildExtractionSummary({
 
   if (materials.length > 0 && readableMaterials.length === 0) {
     warnings.push(
-      'Your files are saved, but no readable text was extracted yet. Pasted text or clearer files improve AI accuracy.'
+      'No text could be read from your materials, so questions will come from your subject only. Clearer photos or files with selectable text give better questions.'
     );
   }
 
@@ -593,25 +595,12 @@ async function buildExtractionSummary({
   };
 }
 
-function buildSourceText(materials: MaterialPreview[]) {
+/** Photo titles are only a date, so they say nothing about the topic. */
+function getSourceTopic(materials: MaterialPreview[]) {
   return materials
-    .map((material, index) => {
-      const extracted = material.extractedText?.trim();
-      const fallback = [material.title, material.summary, material.subtitle, material.url]
-        .filter(Boolean)
-        .join('\n');
-
-      return [
-        `SOURCE ${index + 1}: ${material.title}`,
-        `TYPE: ${material.sourceType ?? material.kind}`,
-        extracted || fallback,
-      ]
-        .filter(Boolean)
-        .join('\n');
-    })
-    .join('\n\n')
-    .trim()
-    .slice(0, 14000);
+    .filter((material) => material.kind === 'document' || material.kind === 'link')
+    .map((material) => material.title)
+    .join(', ');
 }
 
 function detectSubject(text: string, materials: MaterialPreview[], topics: string[]) {
@@ -705,6 +694,20 @@ function detectTopics(text: string) {
     .sort((a, b) => b[1] - a[1])
     .map(([topic]) => topic)
     .slice(0, 6);
+}
+
+function buildImprovePrompt(reviewer: ReviewerRecord | null, title: string) {
+  const topics = Array.from(
+    new Set(reviewer?.generatedQuestions.map((question) => question.concept) ?? [])
+  ).slice(0, 12);
+
+  return [
+    `Help me improve my "${reviewer?.title ?? title}" study set.`,
+    topics.length > 0 ? `It covers: ${topics.join(', ')}.` : '',
+    'What important topics are missing, and what should I study next?',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 function buildSetupGuidance(context: ReturnType<typeof buildCalculatedStudyContext>) {

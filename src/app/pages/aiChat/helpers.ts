@@ -132,50 +132,6 @@ export function buildLocalChatTitle(content: string) {
   return title;
 }
 
-export function getFriendlyAiError(error: unknown) {
-  const code = readErrorCode(error);
-
-  if (code.includes('not-found')) {
-    return 'AI backend is not deployed yet. Check the TalinoQ AI proxy setup, then try again.';
-  }
-
-  if (error instanceof Error) {
-    const message = error.message.replace(/^FirebaseError:\s*/i, '').trim();
-    const lowerMessage = message.toLowerCase();
-
-    if (lowerMessage.includes('sign in')) {
-      return 'Please sign in before using TalinoQ AI.';
-    }
-
-    if (
-      lowerMessage.includes('ai proxy url is missing') ||
-      lowerMessage.includes('groq') ||
-      lowerMessage.includes('api key') ||
-      lowerMessage.includes('invalid_api_key') ||
-      lowerMessage.includes('free groq limit') ||
-      lowerMessage.includes('model is unavailable') ||
-      lowerMessage.includes('backend is not deployed') ||
-      lowerMessage.includes('firebase') ||
-      lowerMessage.includes('reviewer') ||
-      lowerMessage.includes('too long')
-    ) {
-      return message;
-    }
-  }
-
-  return 'TalinoQ AI is unavailable right now. Please try again in a moment.';
-}
-
-function readErrorCode(error: unknown) {
-  if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = (error as { code?: unknown }).code;
-
-    return typeof code === 'string' ? code.toLowerCase() : '';
-  }
-
-  return '';
-}
-
 export function buildLibraryQuestion(libraries: LibraryRecord[]) {
   if (libraries.length === 0) {
     return 'What subject should this reviewer belong to? You do not have libraries yet, so I will save it as an unfiled reviewer unless you create a library later.';
@@ -434,7 +390,7 @@ export function parseReviewerFormat(value: string): ReviewerFormat {
     return 'flashcards';
   }
 
-  if (normalized.includes('quiz') || normalized.includes('question')) {
+  if (/quiz|question|multiple choice/.test(normalized)) {
     return 'quiz';
   }
 

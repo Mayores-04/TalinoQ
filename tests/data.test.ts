@@ -4,7 +4,8 @@ import { getBackRoute, resolveNextRoute } from '@/app/controllers/authFlowContro
 import { isSimilarAnswer } from '@/lib/answerMatching';
 import { buildAppNotifications } from '@/lib/appNotifications';
 import { getAuthErrorMessage } from '@/lib/authErrors';
-import { parseChatMarkdown } from '@/lib/chatMarkdown';
+import { getChatPreview, parseChatMarkdown } from '@/lib/chatMarkdown';
+import { getAiErrorMessage, getErrorMessage, OFFLINE_MESSAGE } from '@/lib/errorMessages';
 import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import {
   getAvailableTitle,
@@ -14,6 +15,7 @@ import {
   parseReviewerQuestions,
 } from '@/lib/reviewerQuestions';
 import type { ReviewerRecord } from '@/lib/reviewers';
+import { combineSources, sampleText } from '@/lib/sourceText';
 import { buildCalculatedStudyContext, buildStudyAnalytics } from '@/lib/studyAnalytics';
 
 function reviewer(overrides: Partial<ReviewerRecord>): ReviewerRecord {
@@ -72,6 +74,9 @@ describe('isSimilarAnswer', () => {
     ['ribosome', 'Mitochondria', false],
     ['4', '4', true],
     ['14', '4', false],
+    ['1.4', '14', false],
+    ['Lapulapu', 'Lapu-Lapu', true],
+    ['photo synthesis', 'Photosynthesis', true],
   ])('%s vs %s is %s', (answer, expected, result) => {
     expect(isSimilarAnswer(answer, expected)).toBe(result);
   });
@@ -92,6 +97,20 @@ describe('parseReviewerQuestions', () => {
     expect(questions.map(getCorrectAnswer)).toEqual(['4', 'Mitochondria', 'Solid, liquid, gas']);
     expect(getEnumerationAnswers(questions[2])).toEqual(['Solid', 'liquid', 'gas']);
     expect(getEnumerationAnswers(questions[1])).toEqual([]);
+  });
+
+  it('keeps dates whole in list answers, and accepts answers sent as an array', () => {
+    const [dates, array] = parseReviewerQuestions(
+      JSON.stringify({
+        questions: [
+          { type: 'enumeration', prompt: 'Dates?', answer: 'April 27, 1521; June 12, 1898' },
+          { type: 'enumeration', prompt: 'Colors?', answer: ['Red', 'White', 'Blue'] },
+        ],
+      })
+    );
+
+    expect(getEnumerationAnswers(dates)).toEqual(['April 27, 1521', 'June 12, 1898']);
+    expect(getEnumerationAnswers(array)).toEqual(['Red', 'White', 'Blue']);
   });
 
   it('removes the letters the AI writes in front of options', () => {
@@ -277,9 +296,67 @@ describe('parseChatMarkdown', () => {
     ]);
   });
 
+  it('shows a one-line preview without marks, even when the text was cut', () => {
+    expect(getChatPreview('**Quiz**\n\n1. **What is the')).toBe('Quiz 1. What is the');
+  });
+
   it('leaves math, code names and unfinished marks alone', () => {
     for (const message of ['2 * 3 * 4 = 24', 'x**2 + y', 'snake_case_name', '-5 + 3', '#1 tip']) {
       expect(plain(message)).toBe(message);
     }
+  });
+});
+
+describe('source text', () => {
+  const pages = Array.from({ length: 40 }, (_, index) => `Page${index + 1} ${'word '.repeat(500)}`);
+  const long = pages.join('\n');
+
+  it('keeps short text whole and covers a long document from start to end', () => {
+    expect(sampleText(' short ', 100)).toBe('short');
+
+    const sample = sampleText(long, 9000);
+    expect(sample.length).toBeLessThanOrEqual(9000);
+    expect(sample.startsWith('Page1 ')).toBe(true);
+    expect(sample.endsWith(long.trim().slice(-50))).toBe(true);
+    expect(sample.split('[...]')).toHaveLength(9);
+  });
+
+  it('never lets a long source push out a short one', () => {
+    const text = combineSources(
+      [
+        { title: 'Book', text: long },
+        { title: 'Blank photo', text: ' ' },
+        { title: 'Notes', text: 'Lapulapu won in Mactan.' },
+      ],
+      9000
+    );
+
+    expect(text.length).toBeLessThanOrEqual(9000);
+    expect(text).toContain('SOURCE 2: Notes\nLapulapu won in Mactan.');
+    expect(text).not.toContain('Blank photo');
+    expect(combineSources([], 9000)).toBe('');
+  });
+});
+
+describe('error messages', () => {
+  it('hides service names, codes and setup steps', () => {
+    expect(getErrorMessage(new TypeError('Network request failed'))).toBe(OFFLINE_MESSAGE);
+    expect(getErrorMessage({ code: 'auth/network-request-failed' })).toBe(OFFLINE_MESSAGE);
+    expect(
+      getErrorMessage({
+        code: 'permission-denied',
+        message: 'Missing or insufficient permissions.',
+      })
+    ).toContain('sign in again');
+    expect(getErrorMessage({ code: 'internal', message: 'x' }, 'Fallback')).toBe('Fallback');
+    expect(getErrorMessage(new Error('Subject is required.'))).toBe('Subject is required.');
+  });
+
+  it('explains AI limits without the raw provider message', () => {
+    expect(getAiErrorMessage(429, 'The free Groq limit was reached.')).toContain('about a minute');
+    expect(getAiErrorMessage(502, 'Groq API key is missing or invalid.')).not.toContain('Groq');
+    expect(getAiErrorMessage(413, 'This conversation is too long.')).toBe(
+      'This conversation is too long.'
+    );
   });
 });
