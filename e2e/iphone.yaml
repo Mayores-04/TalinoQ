@@ -1,0 +1,62 @@
+# Runs on an iPhone simulator with Maestro. See .github/workflows/iphone-simulator.yml.
+appId: com.company.TalinoQ
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Skip onboarding
+    timeout: 90000
+- takeScreenshot: 01-onboarding
+- tapOn: Skip onboarding
+- extendedWaitUntil:
+    visible: Welcome Back!
+    timeout: 15000
+- takeScreenshot: 02-login
+
+# A wrong password must explain itself.
+- tapOn: name@example.com
+- inputText: iphone.test@example.com
+- tapOn: ••••••••
+- inputText: WrongPass1
+- takeScreenshot: 03-login-keyboard
+- pressKey: Enter
+- tapOn: Login
+- extendedWaitUntil:
+    visible: Incorrect email or password.*
+    timeout: 20000
+- takeScreenshot: 04-wrong-password
+
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: (Skip onboarding|Welcome Back!)
+    timeout: 60000
+- tapOn:
+    text: Skip onboarding
+    optional: true
+- tapOn: name@example.com
+- inputText: iphone.test@example.com
+- tapOn: ••••••••
+- inputText: Study12345
+- pressKey: Enter
+- tapOn: Login
+- extendedWaitUntil:
+    visible: Welcome back, Test.*
+    timeout: 30000
+- takeScreenshot: 05-home
+
+- tapOn: Reviewers
+- extendedWaitUntil:
+    visible: .*Cell Basics.*
+    timeout: 15000
+- takeScreenshot: 06-reviewers
+- tapOn: .*Cell Basics.*
+- extendedWaitUntil:
+    visible: Start Quiz
+    timeout: 10000
+- takeScreenshot: 07-reviewer
+- tapOn: Start Quiz
+- extendedWaitUntil:
+    visible: .*Which part of the cell.*
+    timeout: 10000
+- takeScreenshot: 08-quiz

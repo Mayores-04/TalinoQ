@@ -1,0 +1,71 @@
+name: iPhone simulator
+
+# Builds the iPhone app and uses it on a simulator with a test account on local Firebase
+# emulators. It needs no secrets and never touches real data.
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/iphone-simulator-test]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # ML Kit has no simulator build for Apple silicon, so this needs an Intel Mac.
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_FIREBASE_API_KEY: test
+      EXPO_PUBLIC_FIREBASE_EMULATOR_HOST: localhost
+      MAESTRO_CLI_NO_ANALYTICS: '1'
+      MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Create the Xcode project
+        run: npx expo prebuild --platform ios
+
+      - name: Build the app
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/TalinoQ.xcworkspace -scheme TalinoQ -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build/ios ARCHS=x86_64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO \
+            > build.log 2>&1 || { grep -nE "error:|fatal|BUILD FAILED" build.log | head -40; tail -60 build.log; exit 1; }
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL -o maestro.zip https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
+          echo "8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip" | shasum -a 256 -c -
+          unzip -q maestro.zip -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Use the app on a simulator
+        run: npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project talinoq-051726 "bash e2e/run-iphone.sh"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: iphone-results
+          path: |
+            e2e/results
+            build.log
+          if-no-files-found: ignore
+          retention-days: 7
