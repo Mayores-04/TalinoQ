@@ -13,21 +13,19 @@ type UseGoogleSignInOptions = {
   onSuccess: (message: string) => void;
 };
 
+/** Web and iOS. Android uses the account picker in useGoogleSignIn.android.ts. */
 export function useGoogleSignIn({ onError, onSuccess }: UseGoogleSignInOptions) {
   const googleClientIds = {
-    android: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
     ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
     web: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
   };
   const platformClientId = Platform.select({
-    android: googleClientIds.android,
     ios: googleClientIds.ios,
     default: googleClientIds.web,
   });
   const isGoogleConfigured = Boolean(platformClientId);
 
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
-    androidClientId: googleClientIds.android ?? 'missing-google-android-client-id',
     iosClientId: googleClientIds.ios ?? 'missing-google-ios-client-id',
     webClientId: googleClientIds.web ?? 'missing-google-web-client-id',
   });
