@@ -1,3 +1,5 @@
+import { appendFileToForm } from '@/lib/localFiles';
+
 export type CloudinaryUploadResourceType = 'image' | 'video' | 'raw';
 
 export type CloudinaryUploadResult = {
@@ -11,7 +13,8 @@ export type CloudinaryUploadResult = {
 
 const fallbackCloudName = 'dqqcdkx83';
 const cloudName = process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME?.trim() || fallbackCloudName;
-const uploadPreset = process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET?.trim() || 'talinoq_unsigned';
+const uploadPreset =
+  process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET?.trim() || 'TalinoQ_Unsigned_upload_preset';
 
 function readString(value: unknown) {
   return typeof value === 'string' ? value : '';
@@ -42,13 +45,6 @@ function getCloudinaryErrorMessage(payload: unknown) {
   return 'Cloudinary upload failed.';
 }
 
-export function getCloudinaryConfigStatus() {
-  return {
-    cloudName,
-    hasUploadPreset: Boolean(uploadPreset),
-  };
-}
-
 export async function uploadLearningMaterialToCloudinary({
   contentType,
   fileName,
@@ -72,11 +68,11 @@ export async function uploadLearningMaterialToCloudinary({
 
   const formData = new FormData();
 
-  formData.append('file', {
+  await appendFileToForm(formData, 'file', {
     name: fileName,
     type: contentType ?? 'application/octet-stream',
     uri,
-  } as unknown as Blob);
+  });
   formData.append('upload_preset', uploadPreset);
   formData.append('folder', folder);
 

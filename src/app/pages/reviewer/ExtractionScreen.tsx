@@ -1,5 +1,13 @@
-import React from 'react';
-import { ActivityIndicator, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  Easing,
+  ScrollView,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FileCheck2, Check, Zap } from 'lucide-react-native';
 import { FlowHeader, Tag } from './reviewerCommon';
@@ -30,21 +38,61 @@ export default function ExtractionScreen({
   onContinue: () => void;
   onRescan: () => void;
 }) {
+  const spin = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!isExtracting) {
+      spin.setValue(0);
+      return;
+    }
+
+    const animation = Animated.loop(
+      Animated.timing(spin, {
+        duration: 1200,
+        easing: Easing.linear,
+        toValue: 1,
+        useNativeDriver: true,
+      })
+    );
+
+    animation.start();
+    return () => animation.stop();
+  }, [isExtracting, spin]);
+
+  const spinStyle = {
+    transform: [
+      {
+        rotate: spin.interpolate({
+          inputRange: [0, 1],
+          outputRange: ['0deg', '360deg'],
+        }),
+      },
+    ],
+  };
+
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <FlowHeader title="Extracting Text" subtitle="Review scanned content" onBack={onBack} />
+      <FlowHeader title="Source Check" subtitle="Review scanned content" onBack={onBack} />
       <ScrollView
         contentContainerStyle={styles.extractionContent}
         showsVerticalScrollIndicator={false}>
         <View style={styles.scanHero}>
-          <View style={styles.scanRing}>
+          <Animated.View style={[styles.scanRing, spinStyle]}>
             <View style={styles.scanIcon}>
               <FileCheck2 size={31} color="#ffffff" />
             </View>
-          </View>
-          <Text style={styles.scanTitle}>Extracting text...</Text>
+          </Animated.View>
+          <Text style={styles.scanTitle}>
+            {isExtracting
+              ? 'Reading your sources...'
+              : summary
+                ? 'Sources ready'
+                : 'Something went wrong'}
+          </Text>
           <Text style={styles.scanCopy}>
-            TalinoQ is reading saved materials and preparing the real source text for AI.
+            {isExtracting
+              ? 'TalinoQ is reading your attached materials.'
+              : 'Check what TalinoQ found, then generate your questions.'}
           </Text>
         </View>
 
@@ -58,7 +106,7 @@ export default function ExtractionScreen({
           <View style={styles.statusTile}>
             <Text style={styles.statusLabel}>Readable</Text>
             <Text style={styles.statusValue}>
-              {summary ? `${summary.readableCount}/${summary.materialCount || 1} source(s)` : '0'}
+              {summary ? `${summary.readableCount}/${summary.materialCount} source(s)` : '0'}
             </Text>
           </View>
         </View>
@@ -94,9 +142,6 @@ export default function ExtractionScreen({
               <Tag key={topic} label={topic} />
             )
           )}
-          <TouchableOpacity activeOpacity={0.75} style={styles.addTag}>
-            <Text style={styles.addTagText}>+ Add Tag</Text>
-          </TouchableOpacity>
         </View>
 
         {summary?.warnings.map((warning) => (
@@ -120,16 +165,16 @@ export default function ExtractionScreen({
             <Zap size={15} color="#ffffff" />
           )}
           <Text style={styles.primaryButtonText}>
-            {isGenerating ? 'Generating AI Questions...' : 'Continue to Study Guide'}
+            {isGenerating ? 'Generating AI Questions...' : 'Generate Questions'}
           </Text>
         </TouchableOpacity>
         <TouchableOpacity
           activeOpacity={0.82}
-          disabled={isGenerating}
+          disabled={isGenerating || isExtracting}
           onPress={onRescan}
           style={styles.secondaryButton}>
           <Text style={styles.secondaryButtonText}>
-            {isGenerating ? 'Please wait...' : 'Re-scan Document'}
+            {isGenerating || isExtracting ? 'Please wait...' : 'Re-scan Sources'}
           </Text>
         </TouchableOpacity>
       </ScrollView>

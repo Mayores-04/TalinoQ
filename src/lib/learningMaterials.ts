@@ -4,7 +4,6 @@ import {
   deleteDoc,
   doc,
   getDoc,
-  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -18,7 +17,7 @@ import { firebaseAuth, firebaseDb } from '@/lib/firebase';
 export type MaterialStatus = 'Uploading' | 'Processing' | 'Ready' | 'Saved' | 'Failed';
 export type MaterialKind = 'document' | 'image' | 'camera' | 'link';
 export type FileMaterialKind = Exclude<MaterialKind, 'link'>;
-export type MaterialSourceType = 'docx' | 'pdf' | 'image' | 'link' | 'unknown';
+export type MaterialSourceType = 'docx' | 'pdf' | 'image' | 'text' | 'link' | 'unknown';
 
 export type MaterialPreview = {
   id: string;
@@ -40,6 +39,8 @@ export type MaterialPreview = {
   previewUri?: string;
   remoteUrl?: string;
   url?: string;
+  createdAt?: string;
+  updatedAt?: string;
 };
 
 function toStatus(value: unknown): MaterialStatus {
@@ -68,8 +69,26 @@ function readNumber(value: unknown) {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
+function readTimestamp(value: unknown) {
+  if (typeof value === 'string') {
+    return value;
+  }
+
+  if (value && typeof value === 'object' && 'toDate' in value) {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+
+  return undefined;
+}
+
 function toSourceType(value: unknown, mimeType?: string, fileName?: string): MaterialSourceType {
-  if (value === 'docx' || value === 'pdf' || value === 'image' || value === 'link') {
+  if (
+    value === 'docx' ||
+    value === 'pdf' ||
+    value === 'image' ||
+    value === 'text' ||
+    value === 'link'
+  ) {
     return value;
   }
 
@@ -84,7 +103,11 @@ function toSourceType(value: unknown, mimeType?: string, fileName?: string): Mat
     return 'docx';
   }
 
-  if (lowerMime.startsWith('image/') || /\.(jpg|jpeg|png|heic)$/i.test(lowerName)) {
+  if (lowerMime === 'text/plain' || lowerName.endsWith('.txt')) {
+    return 'text';
+  }
+
+  if (lowerMime.startsWith('image/') || /\.(jpg|jpeg|png|heic|heif)$/i.test(lowerName)) {
     return 'image';
   }
 
@@ -142,6 +165,8 @@ function mapMaterialPreview(id: string, data: Record<string, unknown>): Material
       undefined,
     remoteUrl: readString(data.remoteUrl) || undefined,
     url: readString(data.url) || undefined,
+    createdAt: readTimestamp(data.createdAt),
+    updatedAt: readTimestamp(data.updatedAt),
   };
 }
 
@@ -162,6 +187,57 @@ function explainFirebaseWriteError(error: unknown) {
 }
 
 export function subscribeToLearningMaterials(
+  libraryIdOrCallback: string | null | undefined | ((materials: MaterialPreview[]) => void),
+  maybeOnMaterials?: (materials: MaterialPreview[]) => void,
+  maybeOnError?: () => void
+) {
+  const libraryId = typeof libraryIdOrCallback === 'function' ? undefined : libraryIdOrCallback;
+  const onMaterials =
+    typeof libraryIdOrCallback === 'function' ? libraryIdOrCallback : maybeOnMaterials;
+  const onError =
+    typeof libraryIdOrCallback === 'function'
+      ? (maybeOnMaterials as (() => void) | undefined)
+      : maybeOnError;
+
+  if (!onMaterials) {
+    return () => {};
+  }
+
+  const userId = firebaseAuth?.currentUser?.uid;
+
+  if (!firebaseDb || !userId) {
+    onMaterials([]);
+    return () => {};
+  }
+
+  const constraints =
+    libraryId === undefined
+      ? [orderBy('createdAt', 'desc')]
+      : [where('libraryId', '==', libraryId)];
+  const materialsQuery = query(
+    collection(firebaseDb, 'users', userId, 'learningMaterials'),
+    ...constraints
+  );
+
+  return onSnapshot(
+    materialsQuery,
+    (snapshot) => {
+      onMaterials(
+        snapshot.docs.map((documentSnapshot) =>
+          mapMaterialPreview(
+            documentSnapshot.id,
+            documentSnapshot.data() as Record<string, unknown>
+          )
+        )
+      );
+    },
+    () => {
+      onError?.();
+    }
+  );
+}
+
+export function subscribeToAllLearningMaterials(
   onMaterials: (materials: MaterialPreview[]) => void,
   onError?: () => void
 ) {
@@ -304,8 +380,8 @@ export async function saveLearningMaterialLink(
   const trimmedTitle = title.trim();
   const trimmedUrl = url.trim();
 
-  if (!trimmedUrl) {
-    throw new Error('A learning material link is required');
+  if (!/^https?:\/\/[^\s.]+\.\S+$/i.test(trimmedUrl)) {
+    throw new Error('Enter a full link that starts with http:// or https://.');
   }
 
   const materialsCol = collection(firebaseDb, 'users', userId, 'learningMaterials');
@@ -362,24 +438,6 @@ export async function updateLearningMaterial(
   } catch (error) {
     throw explainFirebaseWriteError(error);
   }
-}
-
-export async function fetchLearningMaterialsByLibrary(libraryId: string) {
-  if (!firebaseDb) {
-    throw new Error('Firebase database is not initialized');
-  }
-
-  const userId = await getMaterialUserId();
-  const snapshot = await getDocs(
-    query(
-      collection(firebaseDb, 'users', userId, 'learningMaterials'),
-      where('libraryId', '==', libraryId)
-    )
-  );
-
-  return snapshot.docs.map((documentSnapshot) =>
-    mapMaterialPreview(documentSnapshot.id, documentSnapshot.data() as Record<string, unknown>)
-  );
 }
 
 export async function deleteLearningMaterial(materialId: string) {

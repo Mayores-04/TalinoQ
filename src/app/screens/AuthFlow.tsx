@@ -12,9 +12,11 @@ import { SplashScreen } from '@/app/screens/SplashScreen';
 import { ReviewersPage } from '@/app/pages/ReviewersPage';
 import { UserProfilePage } from '@/app/pages/UserProfilePage';
 import { SettingsPage } from './Settings';
-import { resolveNextRoute } from '@/app/controllers/authFlowController';
+import { getBackRoute, resolveNextRoute } from '@/app/controllers/authFlowController';
 import { useAuthSession } from '@/app/sessions/useAuthSession';
 import { AppChrome } from '@/components/app/AppChrome';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
+import { showAlert } from '@/lib/dialogs';
 
 export type AuthRoute =
   | 'splash'
@@ -37,6 +39,9 @@ type AuthFlowProps = {
 
 export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   const [reviewersStudyOpen, setReviewersStudyOpen] = useState(false);
+  const [reviewerToOpenId, setReviewerToOpenId] = useState<string | null>(null);
+  const [chatPrompt, setChatPrompt] = useState('');
+  const [reviewersVisit, setReviewersVisit] = useState(0);
   const {
     checkingAuth,
     checkingOnboarding,
@@ -49,36 +54,78 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     splashFinished,
     userProfile,
   } = useAuthSession();
+  useHardwareBack(() => {
+    const backRoute = getBackRoute(route);
+
+    if (!backRoute) {
+      return false;
+    }
+
+    setRoute(backRoute);
+  });
+
+  const sessionLoaded = !checkingAuth && !checkingOnboarding;
+  const isReady = splashFinished && sessionLoaded;
 
   useEffect(() => {
     const nextRoute = resolveNextRoute({
       route,
       hasSeenOnboarding,
       isAuthenticated,
-      splashFinished,
+      isReady,
     });
 
     if (nextRoute) {
       setRoute(nextRoute);
     }
-  }, [hasSeenOnboarding, isAuthenticated, route, setRoute, splashFinished]);
+  }, [hasSeenOnboarding, isAuthenticated, isReady, route, setRoute]);
 
   useEffect(() => {
     if (route !== 'reviewers') {
       setReviewersStudyOpen(false);
+      setReviewerToOpenId(null);
+    }
+
+    if (route !== 'ai-chat') {
+      setChatPrompt('');
     }
   }, [route]);
 
-  if (checkingAuth || route === 'splash') {
-    return <SplashScreen onDone={() => setSplashFinished(true)} />;
+  if (route === 'splash') {
+    return <SplashScreen isReady={sessionLoaded} onDone={() => setSplashFinished(true)} />;
   }
 
-  if (checkingOnboarding || route === 'onboarding') {
+  if (route === 'onboarding') {
     return <OnboardingScreen onDone={finishOnboarding} />;
   }
 
+  const navigate = (nextRoute: AuthRoute) => {
+    // Tapping Reviewers while studying goes back to the list. Create is left alone so a
+    // stray tap cannot discard an unsaved draft.
+    if (nextRoute === 'reviewers' && route === 'reviewers') {
+      setReviewerToOpenId(null);
+      setReviewersStudyOpen(false);
+      setReviewersVisit((current) => current + 1);
+      return;
+    }
+
+    setRoute(nextRoute);
+  };
+
+  const handleSignOut = async () => {
+    if (!currentUser?.isAnonymous) {
+      await logout();
+      return;
+    }
+
+    showAlert('Sign out of guest mode?', 'Guest work cannot be recovered after you sign out.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign Out', style: 'destructive', onPress: () => void logout() },
+    ]);
+  };
+
   const withChrome = (children: ReactNode, options?: { hideHeader?: boolean }) => (
-    <AppChrome currentRoute={route} hideHeader={options?.hideHeader} onNavigate={setRoute}>
+    <AppChrome currentRoute={route} hideHeader={options?.hideHeader} onNavigate={navigate}>
       {children}
     </AppChrome>
   );
@@ -88,6 +135,10 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
       <HomeDashboard
         userName={userProfile?.firstName}
         onCreateReviewer={() => setRoute('create-reviewer')}
+        onOpenReviewer={(reviewerId) => {
+          setReviewerToOpenId(reviewerId);
+          setRoute('reviewers');
+        }}
         onOpenReviewers={() => setRoute('reviewers')}
         onOpenProgress={() => setRoute('progress')}
         onOpenAIChat={() => setRoute('ai-chat')}
@@ -115,9 +166,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         onOpenCreate={() => setRoute('create-reviewer')}
         onOpenProgress={() => setRoute('progress')}
         onOpenAIChat={() => setRoute('ai-chat')}
-        onSignOut={async () => {
-          await logout();
-        }}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -128,9 +177,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         currentUser={currentUser}
         userProfile={userProfile}
         onBack={() => setRoute('settings')}
-        onSignOut={async () => {
-          await logout();
-        }}
+        onSignOut={handleSignOut}
       />
     );
   }
@@ -138,12 +185,14 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   if (route === 'reviewers') {
     return withChrome(
       <ReviewersPage
+        key={reviewersVisit}
         onBack={() => setRoute('home')}
         onOpenHome={() => setRoute('home')}
         onCreateReviewer={() => setRoute('create-reviewer')}
         onOpenCreate={() => setRoute('create-reviewer')}
         onOpenProgress={() => setRoute('progress')}
         onOpenAIChat={() => setRoute('ai-chat')}
+        initialReviewerId={reviewerToOpenId}
         onStudyModeChange={setReviewersStudyOpen}
       />,
       { hideHeader: reviewersStudyOpen }
@@ -169,7 +218,10 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
         onOpenHome={() => setRoute('home')}
         onOpenReviewers={() => setRoute('reviewers')}
         onOpenCreate={() => setRoute('create-reviewer')}
-        onOpenAIChat={() => setRoute('ai-chat')}
+        onOpenAIChat={(prompt) => {
+          setChatPrompt(prompt ?? '');
+          setRoute('ai-chat');
+        }}
       />
     );
   }
@@ -177,6 +229,7 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
   if (route === 'ai-chat') {
     return withChrome(
       <AIChatPage
+        initialPrompt={chatPrompt}
         onBack={() => setRoute('home')}
         onOpenHome={() => setRoute('home')}
         onOpenReviewers={() => setRoute('reviewers')}

@@ -3,6 +3,7 @@ import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
 import { Platform } from 'react-native';
 
+import { getAuthErrorMessage } from '@/lib/authErrors';
 import { loginWithGoogleIdToken } from '@/lib/firebase';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -55,7 +56,7 @@ export function useGoogleSignIn({ onError, onSuccess }: UseGoogleSignInOptions) 
     loginWithGoogleIdToken(idToken)
       .then(() => onSuccess('Google sign-in complete. Your TalinoQ session is ready.'))
       .catch((error: unknown) => {
-        onError(error instanceof Error ? error.message : 'Unable to sign in with Google.');
+        onError(getAuthErrorMessage(error, 'Unable to sign in with Google.'));
       });
   }, [onError, onSuccess, response]);
 

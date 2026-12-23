@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDocs,
   increment,
@@ -17,6 +18,7 @@ import {
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
+import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import type { MaterialPreview } from '@/lib/learningMaterials';
 
 export type AiChatMode = 'normal_chat' | 'creating_reviewer' | 'saving_material';
@@ -109,7 +111,19 @@ function readNullableString(value: unknown) {
 }
 
 function readNumber(value: unknown, fallback = 0) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === 'string') {
+    const parsed = Number(value);
+
+    if (Number.isFinite(parsed)) {
+      return parsed;
+    }
+  }
+
+  return fallback;
 }
 
 function readTimestamp(value: unknown) {
@@ -126,13 +140,21 @@ function readTimestamp(value: unknown) {
 
 function mapChat(snapshot: QueryDocumentSnapshot<DocumentData>): AiChatRecord {
   const data = snapshot.data();
+  const messageCount = readNumber(
+    data.messageCount ??
+      data.messagesCount ??
+      data.message_count ??
+      data.messages_count ??
+      data.totalMessages ??
+      data.totalMessageCount
+  );
 
   return {
     id: snapshot.id,
     userId: readString(data.userId),
     title: readString(data.title, 'Untitled Chat'),
     latestMessage: readString(data.latestMessage),
-    messageCount: readNumber(data.messageCount),
+    messageCount,
     mode:
       data.mode === 'creating_reviewer' || data.mode === 'saving_material'
         ? data.mode
@@ -183,27 +205,6 @@ function readMessageType(value: unknown): AiChatMessageType {
   return 'text';
 }
 
-function sanitizeForFirestore(value: unknown): unknown {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (Array.isArray(value)) {
-    return value.map((v) => sanitizeForFirestore(v)).filter((v) => v !== undefined);
-  }
-
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    Object.entries(value as Record<string, unknown>).forEach(([key, rawValue]) => {
-      const v = sanitizeForFirestore(rawValue);
-      if (v !== undefined) {
-        out[key] = v;
-      }
-    });
-    return out;
-  }
-
-  return value;
-}
-
 function titleFromMessage(message: string) {
   const cleaned = message
     .replace(/^create\s+(a\s+)?reviewer\s+(about|on|for)?\s*/i, '')
@@ -222,6 +223,81 @@ function titleFromMessage(message: string) {
   }
 
   return title;
+}
+
+function normalizeTitle(title: string) {
+  return title.replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+async function resolveUniqueChatTitle(
+  userId: string,
+  desiredTitle: string,
+  excludeChatId?: string
+) {
+  const baseTitle = desiredTitle.trim() || 'Untitled Chat';
+  const snapshot = await getDocs(aiChatsCollection(userId));
+  const existing = new Set(
+    snapshot.docs
+      .filter((docSnapshot) => docSnapshot.id !== excludeChatId)
+      .map((docSnapshot) => normalizeTitle(readString(docSnapshot.data().title, 'Untitled Chat')))
+  );
+
+  if (!existing.has(normalizeTitle(baseTitle))) {
+    return baseTitle;
+  }
+
+  let index = 1;
+
+  while (true) {
+    const candidate = `${baseTitle} ${index}`;
+
+    if (!existing.has(normalizeTitle(candidate))) {
+      return candidate;
+    }
+
+    index += 1;
+  }
+}
+
+const messageCountBackfillInFlight = new Set<string>();
+
+function backfillMessageCount(userId: string, chat: AiChatRecord) {
+  if (chat.messageCount > 0) {
+    return;
+  }
+
+  if (!chat.latestMessage.trim()) {
+    return;
+  }
+
+  if (messageCountBackfillInFlight.has(chat.id)) {
+    return;
+  }
+
+  messageCountBackfillInFlight.add(chat.id);
+
+  void (async () => {
+    try {
+      const messagesSnapshot = await getDocs(
+        query(aiMessagesCollection(userId, chat.id), orderBy('createdAt', 'asc'), limit(500))
+      );
+      const actualCount = messagesSnapshot.size;
+
+      if (actualCount > 0) {
+        await setDoc(
+          doc(aiChatsCollection(userId), chat.id),
+          {
+            messageCount: actualCount,
+          },
+          { merge: true }
+        );
+      }
+    } catch {
+      // best-effort repair for legacy docs; keep UI responsive even if this fails
+    } finally {
+      messageCountBackfillInFlight.delete(chat.id);
+    }
+  })();
 }
 
 function attachmentFromMaterial(material?: MaterialPreview | null): AiChatAttachment[] | undefined {
@@ -256,7 +332,11 @@ export function subscribeToAiChats(
 
   return onSnapshot(
     query(aiChatsCollection(userId), orderBy('updatedAt', 'desc'), limit(30)),
-    (snapshot) => onChats(snapshot.docs.map(mapChat)),
+    (snapshot) => {
+      const chats = snapshot.docs.map(mapChat);
+      onChats(chats);
+      chats.forEach((chat) => backfillMessageCount(userId, chat));
+    },
     (error) => onError?.(error.message || 'Unable to load AI chat history.')
   );
 }
@@ -264,10 +344,11 @@ export function subscribeToAiChats(
 export async function fetchAiChatMessages(chatId: string) {
   const userId = getAiChatUserId();
   const snapshot = await getDocs(
-    query(aiMessagesCollection(userId, chatId), orderBy('createdAt', 'asc'), limit(120))
+    query(aiMessagesCollection(userId, chatId), orderBy('createdAt', 'desc'), limit(120))
   );
 
-  return snapshot.docs.map(mapMessage);
+  // Newest first keeps the latest messages of a long chat; flip them back for display.
+  return snapshot.docs.map(mapMessage).reverse();
 }
 
 export async function saveAiChatMessage(input: SaveAiChatMessageInput) {
@@ -302,11 +383,17 @@ export async function saveAiChatMessage(input: SaveAiChatMessageInput) {
 
   batch.set(messageRef, messagePayload);
 
+  const initialTitle = isFirstMessage
+    ? input.role === 'user'
+      ? await resolveUniqueChatTitle(userId, titleFromMessage(content))
+      : await resolveUniqueChatTitle(userId, 'New Chat')
+    : undefined;
+
   const chatPayload = sanitizeForFirestore({
     ...(isFirstMessage
       ? {
           userId,
-          title: input.role === 'user' ? titleFromMessage(content) : 'New Chat',
+          title: initialTitle,
           linkedReviewerId: null,
           createdAt: serverTimestamp(),
         }
@@ -354,19 +441,23 @@ export async function updateAiChatLinks(
 export async function deleteAiChat(chatId: string) {
   const userId = getAiChatUserId();
   const messages = await getDocs(aiMessagesCollection(userId, chatId));
-  const batch = writeBatch(firebaseDb!);
 
-  messages.docs.forEach((message) => batch.delete(message.ref));
-  batch.delete(doc(aiChatsCollection(userId), chatId));
+  // Firestore allows 500 writes per batch.
+  for (let index = 0; index < messages.docs.length; index += 450) {
+    const batch = writeBatch(firebaseDb!);
+    messages.docs.slice(index, index + 450).forEach((message) => batch.delete(message.ref));
+    await batch.commit();
+  }
 
-  await batch.commit();
+  await deleteDoc(doc(aiChatsCollection(userId), chatId));
 }
 
 export async function createEmptyAiChat() {
   const userId = getAiChatUserId();
+  const uniqueTitle = await resolveUniqueChatTitle(userId, 'New Chat');
   const chatRef = await addDoc(aiChatsCollection(userId), {
     userId,
-    title: 'New Chat',
+    title: uniqueTitle,
     latestMessage: '',
     messageCount: 0,
     mode: 'normal_chat',
@@ -382,10 +473,77 @@ export async function createEmptyAiChat() {
 
 export async function renameAiChat(chatId: string, title: string) {
   const userId = getAiChatUserId();
+  const nextTitle = title.trim() || 'Untitled Chat';
+  const snapshot = await getDocs(aiChatsCollection(userId));
+  const hasDuplicate = snapshot.docs.some((docSnapshot) => {
+    if (docSnapshot.id === chatId) {
+      return false;
+    }
+
+    return (
+      normalizeTitle(readString(docSnapshot.data().title, 'Untitled Chat')) ===
+      normalizeTitle(nextTitle)
+    );
+  });
+
+  if (hasDuplicate) {
+    throw new Error('A chat with this title already exists. Please choose a different name.');
+  }
+
   await setDoc(
     doc(aiChatsCollection(userId), chatId),
     {
-      title: title.trim() || 'Untitled Chat',
+      title: nextTitle,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+export async function updateAiChatMessageContent(
+  chatId: string,
+  messageId: string,
+  content: string,
+  type?: AiChatMessageType
+) {
+  const userId = getAiChatUserId();
+  const trimmedContent = content.trim();
+
+  if (!trimmedContent) {
+    throw new Error('Chat messages cannot be empty.');
+  }
+
+  await setDoc(
+    doc(aiMessagesCollection(userId, chatId), messageId),
+    {
+      content: trimmedContent,
+      ...(type ? { type } : {}),
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+/** Replaces the placeholder saved while a file was uploading with the finished material. */
+export async function updateAiChatMessageAttachment(
+  chatId: string,
+  messageId: string,
+  material: MaterialPreview
+) {
+  const userId = getAiChatUserId();
+
+  await updateDoc(doc(aiMessagesCollection(userId, chatId), messageId), {
+    attachments: sanitizeForFirestore(attachmentFromMaterial(material)),
+  });
+}
+
+export async function updateAiChatLatestMessage(chatId: string, latestMessage: string) {
+  const userId = getAiChatUserId();
+
+  await setDoc(
+    doc(aiChatsCollection(userId), chatId),
+    {
+      latestMessage: latestMessage.trim().slice(0, 180),
       updatedAt: serverTimestamp(),
     },
     { merge: true }

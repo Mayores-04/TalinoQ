@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, StyleSheet, Text, View } from 'react-native';
+import { Animated, Text, View } from 'react-native';
+import { getAuthErrorMessage } from '@/lib/authErrors';
 import { ArrowRight, LockKeyhole, Mail, UserRoundPlus } from 'lucide-react-native';
 
 import { AuthShell } from '@/components/auth/AuthShell';
@@ -69,7 +70,7 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
       showSuccess('Welcome back. Your TalinoQ session is ready.');
       onAuthenticated?.();
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Unable to sign in right now.');
+      showError(getAuthErrorMessage(error, 'Unable to sign in right now.'));
     } finally {
       setIsBusy(false);
     }
@@ -83,10 +84,10 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
 
     try {
       await continueAsGuest();
-      showSuccess('Guest mode is ready. Your data will be saved locally.');
+      showSuccess('Guest mode is ready. Guest work cannot be recovered after you sign out.');
       onAuthenticated?.();
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Unable to continue as guest.');
+      showError(getAuthErrorMessage(error, 'Unable to continue as guest.'));
     } finally {
       setIsBusy(false);
     }
@@ -98,7 +99,7 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
     setMessage(undefined);
 
     if (!canUseGoogle) {
-      showError('Add a Google OAuth client ID in .env to use Google sign-in.');
+      showError('Google sign-in is not available yet. Log in with your email instead.');
       return;
     }
 
@@ -106,6 +107,8 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
     try {
       await signInWithGoogle();
       onAuthenticated?.();
+    } catch (error) {
+      showError(getAuthErrorMessage(error, 'Unable to sign in with Google.'));
     } finally {
       setIsBusy(false);
     }
@@ -113,14 +116,7 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
 
   return (
     <AuthShell>
-      <Animated.View
-        className="gap-6 py-8"
-        style={[
-          styles.screen,
-          {
-            opacity: entranceOpacity,
-          },
-        ]}>
+      <Animated.View className="w-full gap-6 py-8" style={{ opacity: entranceOpacity }}>
         <View className="items-center gap-3">
           <HorizontalLogo />
 
@@ -179,7 +175,6 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
           </HStack>
 
           <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
-            <Text className="mr-1 text-sm font-bold tracking-[2px] text-teal-950">GOOGLE</Text>
             <ButtonText className="text-xs">Continue with Google</ButtonText>
           </Button>
 
@@ -199,9 +194,3 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
     </AuthShell>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    width: '100%',
-  },
-});

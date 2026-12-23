@@ -1,11 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Calculator, Lightbulb, Rocket, Sigma } from 'lucide-react-native';
+import { AppScreen } from '@/components/layout/AppScreen';
 import { LoadingSkeleton } from '@/components/app/LoadingSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
-import { useSkeletonLoading } from '@/hooks/useSkeletonLoading';
-import { subscribeToReviewers } from '@/lib/reviewers';
+import { getCachedReviewers, subscribeToReviewers } from '@/lib/reviewers';
 import {
   buildCalculatedStudyContext,
   buildStudyAnalytics,
@@ -19,24 +18,26 @@ type ProgressAnalyticsPageProps = {
   onOpenHome?: () => void;
   onOpenReviewers?: () => void;
   onOpenCreate?: () => void;
-  onOpenAIChat?: () => void;
+  onOpenAIChat?: (prompt?: string) => void;
 };
 
 export function ProgressAnalyticsPage({
   onBack: _onBack,
   onOpenHome: _onOpenHome,
-  onOpenReviewers: _onOpenReviewers,
+  onOpenReviewers,
   onOpenCreate: _onOpenCreate,
-  onOpenAIChat: _onOpenAIChat,
+  onOpenAIChat,
 }: ProgressAnalyticsPageProps) {
-  const initialLoading = useSkeletonLoading();
   const { refreshing, refresh } = usePullToRefresh();
-  const [analytics, setAnalytics] = useState<StudyAnalytics>(() => buildStudyAnalytics([]));
-  const [calculatedContext, setCalculatedContext] = useState<CalculatedStudyContext>(() =>
-    buildCalculatedStudyContext([])
+  const cachedReviewers = getCachedReviewers();
+  const [analytics, setAnalytics] = useState<StudyAnalytics>(() =>
+    buildStudyAnalytics(cachedReviewers ?? [])
   );
-  const [databaseLoading, setDatabaseLoading] = useState(true);
-  const isLoading = initialLoading || refreshing || databaseLoading;
+  const [calculatedContext, setCalculatedContext] = useState<CalculatedStudyContext>(() =>
+    buildCalculatedStudyContext(cachedReviewers ?? [])
+  );
+  const [databaseLoading, setDatabaseLoading] = useState(!cachedReviewers);
+  const isLoading = databaseLoading;
 
   useEffect(() => {
     return subscribeToReviewers(
@@ -56,154 +57,174 @@ export function ProgressAnalyticsPage({
   }, []);
 
   return (
-    <SafeAreaView edges={[]} style={styles.safeArea}>
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
+    <AppScreen
+      scroll
+      scrollProps={{
+        refreshControl: (
           <RefreshControl
             refreshing={refreshing}
             onRefresh={refresh}
             tintColor="#020a68"
             colors={['#020a68']}
           />
-        }
-        showsVerticalScrollIndicator={false}>
-        {isLoading ? (
-          <ProgressAnalyticsSkeleton />
-        ) : (
-          <>
-            <View style={styles.readinessCard}>
-              <View style={styles.readinessTop}>
-                <View>
-                  <Text style={styles.cardLabel}>Exam Readiness</Text>
-                  <Text style={styles.readinessValue}>{analytics.examReadiness}% Ready</Text>
-                </View>
-                <View style={styles.masteryBadge}>
-                  <Text style={styles.masteryText}>
-                    {analytics.examReadiness >= 80 ? 'Mastery Level' : 'Building Level'}
-                  </Text>
-                </View>
-              </View>
-
-              <View style={styles.metricRow}>
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>Study Streak</Text>
-                  <Text style={styles.metricValue}>{analytics.studyStreak} Days</Text>
-                </View>
-                <View style={styles.metricBox}>
-                  <Text style={styles.metricLabel}>Hours Logged</Text>
-                  <Text style={styles.metricValue}>{analytics.hoursLogged}h</Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.logicCard}>
-              <View style={styles.logicHeader}>
-                <View style={styles.logicIcon}>
-                  <Calculator size={17} color="#00625e" />
-                </View>
-                <View style={styles.logicTitleBlock}>
-                  <Text style={styles.logicTitle}>Calculation First</Text>
-                  <Text style={styles.logicSubtitle}>AI gets focused facts, not raw guesses.</Text>
-                </View>
-              </View>
-              <Text style={styles.logicBody}>
-                {calculatedContext.focusAreas.length > 0
-                  ? `TalinoQ calculated ${calculatedContext.focusAreas[0].name} as the top focus area at ${calculatedContext.focusAreas[0].score}% mastery. AI reviewer generation will target these computed gaps with ${calculatedContext.recommendedDifficulty.toLowerCase()} difficulty.`
-                  : analytics.reviewerCount > 0
-                    ? `TalinoQ calculated ${analytics.examReadiness}% readiness with no subject below 80%. AI will use this summary before generating drills.`
-                    : 'Create reviewers first and TalinoQ will calculate weak areas before asking AI to help.'}
-              </Text>
-              <View style={styles.logicMetrics}>
-                <LogicMetric label="Completion" value={`${calculatedContext.reviewerCompletion}%`} />
-                <LogicMetric label="Focus Areas" value={`${calculatedContext.focusAreas.length}`} />
-                <LogicMetric label="AI Level" value={calculatedContext.recommendedDifficulty} />
-              </View>
-            </View>
-
-            <Text style={styles.sectionTitle}>Weekly Activity</Text>
-            <View style={styles.activityCard}>
-              <View style={styles.dayLabels}>
-                {analytics.weeklyActivity.map((day, index) => (
-                  <Text key={`${day}-${index}`} style={styles.dayText}>
-                    {day.label}
-                  </Text>
-                ))}
-              </View>
-              <View style={styles.heatmapRow}>
-                {analytics.weeklyActivity.map((day, columnIndex) => (
-                  <View key={columnIndex} style={styles.heatColumn}>
-                    {[day.value * 0.55, day.value * 0.82, day.value].map((value, rowIndex) => (
-                      <View
-                        key={`${columnIndex}-${rowIndex}`}
-                        style={[styles.heatCell, { backgroundColor: getHeatColor(value) }]}
-                      />
-                    ))}
-                  </View>
-                ))}
-              </View>
-              <View style={styles.legendRow}>
-                <Text style={styles.averageText}>
-                  Daily average: {Math.round((analytics.hoursLogged / 7) * 10) / 10}h
-                </Text>
-                <View style={styles.legend}>
-                  <Text style={styles.legendText}>Less</Text>
-                  <View style={[styles.legendCell, { backgroundColor: '#d7edf1' }]} />
-                  <View style={[styles.legendCell, { backgroundColor: '#63c8d1' }]} />
-                  <View style={[styles.legendCell, { backgroundColor: '#007a80' }]} />
-                  <Text style={styles.legendText}>More</Text>
-                </View>
-              </View>
-            </View>
-
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Subject Mastery</Text>
-              <TouchableOpacity activeOpacity={0.7}>
-                <Text style={styles.sectionLink}>View Details</Text>
-              </TouchableOpacity>
-            </View>
-
-            {analytics.subjects.length > 0 ? (
-              analytics.subjects
-                .slice(0, 5)
-                .map((subject, index) => (
-                  <SubjectRow
-                    key={subject.id}
-                    icon={getSubjectIcon(index)}
-                    subject={subject}
-                    accent={getSubjectAccent(index)}
-                    iconBg={getSubjectIconBg(index)}
-                  />
-                ))
-            ) : (
-              <View style={styles.emptyProgressCard}>
-                <Text style={styles.emptyProgressTitle}>No subject data yet</Text>
-                <Text style={styles.emptyProgressText}>
-                  Create reviewers and TalinoQ will build your subject mastery here.
+        ),
+      }}>
+      {isLoading ? (
+        <ProgressAnalyticsSkeleton />
+      ) : (
+        <>
+          <View style={styles.readinessCard}>
+            <View style={styles.readinessTop}>
+              <View>
+                <Text style={styles.cardLabel}>Exam Readiness</Text>
+                <Text style={styles.readinessValue}>
+                  {analytics.studiedCount === 0
+                    ? 'Not measured'
+                    : `${analytics.examReadiness}% Ready`}
                 </Text>
               </View>
-            )}
+              <View style={styles.masteryBadge}>
+                <Text style={styles.masteryText}>
+                  {analytics.studiedCount === 0
+                    ? 'Take a Quiz'
+                    : analytics.examReadiness >= 80
+                      ? 'Mastery Level'
+                      : 'Building Level'}
+                </Text>
+              </View>
+            </View>
 
-            <Text style={styles.sectionTitle}>Aha! Focus Areas</Text>
-            <View style={styles.focusRow}>
-              {(analytics.weakSubjects.length > 0
-                ? analytics.weakSubjects.slice(0, 2)
-                : analytics.subjects.slice(-2)
-              ).map((subject, index) => (
-                <FocusCard
-                  key={subject.id}
-                  title={subject.name}
-                  label={index === 0 ? 'IMPROVEMENT NEEDED' : 'CONCEPT GAP'}
-                  body={`${subject.category} has ${subject.averageMastery}% mastery across ${subject.reviewerCount} reviewer${subject.reviewerCount === 1 ? '' : 's'}. Open AI chat for a quick drill.`}
-                  buttonText={index === 0 ? 'Solve Weakness' : 'Quick Review'}
-                  tone={index === 0 ? 'navy' : 'teal'}
-                />
+            <View style={styles.metricRow}>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Study Streak</Text>
+                <Text style={styles.metricValue}>
+                  {analytics.studyStreak} {analytics.studyStreak === 1 ? 'Day' : 'Days'}
+                </Text>
+              </View>
+              <View style={styles.metricBox}>
+                <Text style={styles.metricLabel}>Questions Answered</Text>
+                <Text style={styles.metricValue}>{analytics.questionsAnswered}</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.logicCard}>
+            <View style={styles.logicHeader}>
+              <View style={styles.logicIcon}>
+                <Calculator size={17} color="#00625e" />
+              </View>
+              <View style={styles.logicTitleBlock}>
+                <Text style={styles.logicTitle}>Calculation First</Text>
+                <Text style={styles.logicSubtitle}>AI gets focused facts, not raw guesses.</Text>
+              </View>
+            </View>
+            <Text style={styles.logicBody}>
+              {calculatedContext.focusAreas.length > 0
+                ? `TalinoQ calculated ${calculatedContext.focusAreas[0].name} as the top focus area at ${calculatedContext.focusAreas[0].score}% mastery. AI reviewer generation will target these computed gaps with ${calculatedContext.recommendedDifficulty.toLowerCase()} difficulty.`
+                : analytics.studiedCount > 0
+                  ? `TalinoQ calculated ${analytics.examReadiness}% readiness with no subject below 80%. AI will use this summary before generating drills.`
+                  : 'Finish a quiz and TalinoQ will calculate your weak areas before asking AI to help.'}
+            </Text>
+            <View style={styles.logicMetrics}>
+              <LogicMetric label="Studied" value={`${calculatedContext.reviewerCompletion}%`} />
+              <LogicMetric label="Focus Areas" value={`${calculatedContext.focusAreas.length}`} />
+              <LogicMetric label="AI Level" value={calculatedContext.recommendedDifficulty} />
+            </View>
+          </View>
+
+          <Text style={styles.sectionTitle}>Weekly Activity</Text>
+          <View style={styles.activityCard}>
+            <View style={styles.dayLabels}>
+              {analytics.weeklyActivity.map((day, index) => (
+                <Text key={`${day.label}-${index}`} style={styles.dayText}>
+                  {day.label}
+                </Text>
               ))}
             </View>
-          </>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+            <View style={styles.heatmapRow}>
+              {analytics.weeklyActivity.map((day, columnIndex) => (
+                <View key={columnIndex} style={styles.heatColumn}>
+                  {[day.value * 0.55, day.value * 0.82, day.value].map((value, rowIndex) => (
+                    <View
+                      key={`${columnIndex}-${rowIndex}`}
+                      style={[styles.heatCell, { backgroundColor: getHeatColor(value) }]}
+                    />
+                  ))}
+                </View>
+              ))}
+            </View>
+            <View style={styles.legendRow}>
+              <Text style={styles.averageText}>
+                Active {analytics.weeklyActivity.filter((day) => day.value > 0).length} of 7 days
+              </Text>
+              <View style={styles.legend}>
+                <Text style={styles.legendText}>Less</Text>
+                <View style={[styles.legendCell, { backgroundColor: '#d7edf1' }]} />
+                <View style={[styles.legendCell, { backgroundColor: '#63c8d1' }]} />
+                <View style={[styles.legendCell, { backgroundColor: '#007a80' }]} />
+                <Text style={styles.legendText}>More</Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Subject Mastery</Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              activeOpacity={0.7}
+              onPress={onOpenReviewers}>
+              <Text style={styles.sectionLink}>View Reviewers</Text>
+            </TouchableOpacity>
+          </View>
+
+          {analytics.subjects.length > 0 ? (
+            analytics.subjects
+              .slice(0, 5)
+              .map((subject, index) => (
+                <SubjectRow
+                  key={subject.id}
+                  icon={getSubjectIcon(index)}
+                  subject={subject}
+                  accent={getSubjectAccent(index)}
+                  iconBg={getSubjectIconBg(index)}
+                />
+              ))
+          ) : (
+            <View style={styles.emptyProgressCard}>
+              <Text style={styles.emptyProgressTitle}>No subject data yet</Text>
+              <Text style={styles.emptyProgressText}>
+                Create reviewers and TalinoQ will build your subject mastery here.
+              </Text>
+            </View>
+          )}
+
+          <Text style={styles.sectionTitle}>Aha! Focus Areas</Text>
+          <View style={styles.focusRow}>
+            {analytics.weakSubjects.length === 0 ? (
+              <View style={[styles.emptyProgressCard, styles.flexSkeleton]}>
+                <Text style={styles.emptyProgressTitle}>No weak areas found</Text>
+                <Text style={styles.emptyProgressText}>
+                  {analytics.studiedCount === 0
+                    ? 'Finish a quiz and subjects below 80% will appear here.'
+                    : 'Every subject you studied is at 80% or higher.'}
+                </Text>
+              </View>
+            ) : null}
+            {analytics.weakSubjects.slice(0, 2).map((subject, index) => (
+              <FocusCard
+                key={subject.id}
+                title={subject.name}
+                label={index === 0 ? 'IMPROVEMENT NEEDED' : 'CONCEPT GAP'}
+                body={`${subject.category} has ${subject.averageMastery}% mastery across ${subject.reviewerCount} reviewer${subject.reviewerCount === 1 ? '' : 's'}. Open AI chat for a quick drill.`}
+                buttonText={index === 0 ? 'Solve Weakness' : 'Quick Review'}
+                tone={index === 0 ? 'navy' : 'teal'}
+                onPress={() => onOpenAIChat?.(`Quiz me on ${subject.name}`)}
+              />
+            ))}
+          </View>
+        </>
+      )}
+    </AppScreen>
   );
 }
 
@@ -262,7 +283,9 @@ function SubjectRow({
       <View style={styles.subjectBody}>
         <View style={styles.subjectTop}>
           <Text style={styles.subjectTitle}>{subject.name}</Text>
-          <Text style={[styles.subjectValue, { color: accent }]}>{subject.averageMastery}%</Text>
+          <Text style={[styles.subjectValue, { color: accent }]}>
+            {subject.studiedCount > 0 ? `${subject.averageMastery}%` : 'Not studied'}
+          </Text>
         </View>
         <Text style={styles.subjectMeta}>
           {subject.reviewerCount} reviewer{subject.reviewerCount === 1 ? '' : 's'} -{' '}
@@ -314,12 +337,14 @@ function FocusCard({
   body,
   buttonText,
   tone,
+  onPress,
 }: {
   title: string;
   label: string;
   body: string;
   buttonText: string;
   tone: 'navy' | 'teal';
+  onPress: () => void;
 }) {
   const isNavy = tone === 'navy';
 
@@ -329,7 +354,11 @@ function FocusCard({
       <Text style={styles.focusLabel}>{label}</Text>
       <Text style={styles.focusTitle}>{title}</Text>
       <Text style={styles.focusBody}>{body}</Text>
-      <TouchableOpacity activeOpacity={0.84} style={styles.focusButton}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        activeOpacity={0.84}
+        onPress={onPress}
+        style={styles.focusButton}>
         <Text style={[styles.focusButtonText, { color: isNavy ? '#020a68' : '#006a6c' }]}>
           {buttonText}
         </Text>
@@ -346,15 +375,6 @@ function getHeatColor(value: number) {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    backgroundColor: '#eef7fc',
-    flex: 1,
-  },
-  scrollContent: {
-    paddingBottom: 24,
-    paddingHorizontal: 18,
-    paddingTop: 6,
-  },
   readinessCard: {
     backgroundColor: '#ffffff',
     borderRadius: 10,

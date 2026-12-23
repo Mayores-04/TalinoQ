@@ -1,13 +1,13 @@
 const fs = require('fs');
+const path = require('path');
 
-const appJson = require('./app.json');
+module.exports = ({ config }) => {
+  const googleServicesFile = path.join(__dirname, 'google-services.json');
 
-const config = appJson.expo;
+  // google-services.json is git-ignored, so only reference it when it exists locally.
+  if (config.android && !fs.existsSync(googleServicesFile)) {
+    delete config.android.googleServicesFile;
+  }
 
-if (!fs.existsSync('./google-services.json')) {
-  delete config.android.googleServicesFile;
-}
-
-module.exports = {
-  expo: config,
+  return config;
 };

@@ -1,12 +1,10 @@
 import NetInfo from '@react-native-community/netinfo';
 
-export async function isOnline() {
-  const state = await NetInfo.fetch();
-  return Boolean(state.isConnected);
+export function subscribeToNetworkStatus(callback: (online: boolean) => void) {
+  // isConnected is null until the first check finishes; do not report that as offline.
+  return NetInfo.addEventListener((state) => callback(state.isConnected !== false));
 }
 
-export function subscribeToNetworkStatus(callback: (online: boolean) => void) {
-  return NetInfo.addEventListener((state) => {
-    callback(Boolean(state.isConnected));
-  });
+export async function isOnline() {
+  return (await NetInfo.fetch()).isConnected !== false;
 }

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Switch,
@@ -18,10 +17,7 @@ import {
   Check,
   ChevronDown,
   Library,
-  Pencil,
-  Plus,
   RefreshCcw,
-  Search,
   Sparkles,
   Trash2,
   Zap,
@@ -29,13 +25,16 @@ import {
 import SetupScreen from './reviewer/SetupScreen';
 import ExtractionScreen from './reviewer/ExtractionScreen';
 import LearningMaterialsScreen from './reviewer/LearningMaterialsScreen';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
+import { exportReviewerFile } from '@/lib/reviewerExport';
+import { getAvailableTitle, getCorrectAnswer, MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
+import { showAlert } from '@/lib/dialogs';
 import { subscribeToLibraries, type LibraryRecord } from '@/lib/libraries';
 import { fetchLearningMaterialsByIds, type MaterialPreview } from '@/lib/learningMaterials';
 import {
   createReviewer,
   subscribeToReviewers,
   updateReviewer,
-  updateReviewerStatus,
   validateReviewerDraft,
   type ReviewerDifficulty,
   type ReviewerExportFormat,
@@ -49,7 +48,13 @@ import {
   buildCalculatedStudyContext,
   getCategorySuggestions,
   getSubjectSuggestions,
+  isStudied,
 } from '@/lib/studyAnalytics';
+import {
+  APP_FLOW_BOTTOM_PADDING,
+  APP_PAGE_BACKGROUND,
+  APP_PAGE_HORIZONTAL_PADDING,
+} from '@/styles/appTheme';
 
 type CreateReviewerFlowProps = {
   onBack: () => void;
@@ -87,21 +92,33 @@ const initialQuestions: QuestionConfig[] = [
     id: 'multiple-choice',
     title: 'Multiple Choice',
     subtitle: 'Standard 4-option items',
-    count: 20,
+    count: 10,
   },
   {
     id: 'identification',
     title: 'Identification',
     subtitle: 'Exact term matching',
-    count: 0,
+    count: 5,
   },
   {
     id: 'flashcards',
     title: 'Flashcards',
     subtitle: 'Active recall study deck',
-    count: 50,
+    count: 5,
+  },
+  {
+    id: 'enumeration',
+    title: 'Enumeration',
+    subtitle: 'List 3 to 5 answers',
+    count: 0,
   },
 ];
+
+const recommendedMixes: Record<Difficulty, Record<string, number>> = {
+  Easy: { 'multiple-choice': 10, identification: 0, flashcards: 10, enumeration: 0 },
+  Medium: { 'multiple-choice': 10, identification: 5, flashcards: 5, enumeration: 0 },
+  Hard: { 'multiple-choice': 5, identification: 10, flashcards: 0, enumeration: 5 },
+};
 
 const categories = ['Midterm Prep', 'Final Exam Prep', 'Board Exam', 'Lecture Review'];
 function getErrorMessage(error: unknown) {
@@ -179,10 +196,11 @@ export function CreateReviewerFlow({
     extractionSummary?.detectedSubject ||
     selectedLibrary?.name ||
     'General Study';
+  const otherTitles = savedReviewers
+    .filter((reviewer) => reviewer.id !== createdReviewer?.id)
+    .map((reviewer) => reviewer.title);
   const reviewerTitle =
-    title.trim() || (effectiveSubject ? `${effectiveSubject} Reviewer` : 'Smart Reviewer');
-  const mastery =
-    createdReviewer?.masteryScore ?? (difficulty === 'Hard' ? 76 : difficulty === 'Easy' ? 88 : 82);
+    title.trim() || getAvailableTitle(`${effectiveSubject} Reviewer`, otherTitles);
   const exportSettings = useMemo(
     () => ({
       format,
@@ -195,7 +213,7 @@ export function CreateReviewerFlow({
   );
 
   const buildReviewerInput = (status: ReviewerStatus = 'Ready') => ({
-    title,
+    title: reviewerTitle,
     subject: effectiveSubject,
     category,
     difficulty,
@@ -209,11 +227,22 @@ export function CreateReviewerFlow({
   });
 
   const updateQuestionCount = (id: string, delta: number) => {
-    setQuestions((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, count: Math.max(0, item.count + delta) } : item
-      )
-    );
+    setQuestions((current) => {
+      const total = current.reduce((sum, item) => sum + item.count, 0);
+      const change = Math.min(delta, MAX_REVIEWER_ITEMS - total);
+
+      return current.map((item) =>
+        item.id === id ? { ...item, count: Math.max(0, item.count + change) } : item
+      );
+    });
+  };
+
+  const applyRecommendedMix = () => {
+    const nextDifficulty = calculatedContext.recommendedDifficulty;
+    const mix = recommendedMixes[nextDifficulty];
+
+    setDifficulty(nextDifficulty);
+    setQuestions((current) => current.map((item) => ({ ...item, count: mix[item.id] ?? 0 })));
   };
 
   const trackSavedMaterial = (materialId: string) => {
@@ -249,12 +278,15 @@ export function CreateReviewerFlow({
 
       validateReviewerDraft({
         ...buildReviewerInput(),
-        subject: summary.detectedSubject || effectiveSubject,
+        title:
+          title.trim() || getAvailableTitle(`${summary.detectedSubject} Reviewer`, otherTitles),
+        subject: summary.detectedSubject,
+        generatedQuestions: [],
       });
     } catch (error) {
       const message = getErrorMessage(error);
       setSaveError(message);
-      Alert.alert('Check reviewer source', message);
+      showAlert('Check reviewer source', message);
     } finally {
       setIsExtracting(false);
     }
@@ -268,9 +300,9 @@ export function CreateReviewerFlow({
     try {
       const aiQuestions = await generateReviewerQuestionsWithAi({
         ...buildReviewerInput(),
-        title: reviewerTitle,
         estimatedItems,
-        sourceContent: extractionSummary?.sourceText,
+        sourceContent: extractionSummary?.readableCount ? extractionSummary.sourceText : '',
+        topic: extractionSummary?.materials.map((material) => material.title).join(', '),
         calculatedContext,
       });
       setGeneratedQuestions(aiQuestions);
@@ -278,34 +310,31 @@ export function CreateReviewerFlow({
     } catch (error) {
       const message = getErrorMessage(error);
       setSaveError(message);
-      Alert.alert('AI generation failed', message);
+      showAlert('AI generation failed', message);
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const saveReviewer = async (status: ReviewerStatus = 'Ready') => {
+  const saveReviewer = async (status: ReviewerStatus = 'Ready', existing = createdReviewer) => {
     if (isSaving) {
-      return createdReviewer;
+      return null;
     }
 
     setIsSaving(true);
     setSaveError(null);
 
     try {
-      const input = {
-        ...buildReviewerInput(status),
-        title: reviewerTitle,
-      };
-      const reviewer = createdReviewer
-        ? await updateReviewer(createdReviewer.id, input)
+      const input = buildReviewerInput(status);
+      const reviewer = existing
+        ? await updateReviewer(existing.id, input)
         : await createReviewer(input);
       setCreatedReviewer(reviewer);
       return reviewer;
     } catch (error) {
       const message = getErrorMessage(error);
       setSaveError(message);
-      Alert.alert('Unable to save reviewer', message);
+      showAlert('Unable to save reviewer', message);
       return null;
     } finally {
       setIsSaving(false);
@@ -319,43 +348,39 @@ export function CreateReviewerFlow({
       return;
     }
 
-    Alert.alert('Reviewer saved', `${reviewer.title} is ready in your library.`);
+    showAlert('Reviewer saved', `${reviewer.title} is ready in your library.`);
     setStep('detail');
   };
 
   const handleExportReviewer = async () => {
-    if (!createdReviewer) {
-      const reviewer = await saveReviewer('Exported');
+    // Save first, so an export problem never loses the questions.
+    const saved = await saveReviewer(createdReviewer?.status ?? 'Ready');
 
-      if (!reviewer) {
-        return;
-      }
-
-      Alert.alert('Reviewer exported', `${reviewer.title}.${format.toLowerCase()} is prepared.`);
-      setStep('detail');
+    if (!saved) {
       return;
     }
 
     setIsSaving(true);
-    setSaveError(null);
 
     try {
-      if (createdReviewer.status !== 'Exported') {
-        await updateReviewerStatus(createdReviewer.id, 'Exported');
-        setCreatedReviewer({ ...createdReviewer, status: 'Exported' });
-      }
-
-      Alert.alert(
-        'Reviewer exported',
-        `${createdReviewer.title}.${format.toLowerCase()} is prepared.`
-      );
-      setStep('detail');
+      await exportReviewerFile({
+        title: saved.title,
+        subject: saved.subject,
+        difficulty: saved.difficulty,
+        questions: saved.generatedQuestions,
+        settings: exportSettings,
+      });
     } catch (error) {
       const message = getErrorMessage(error);
       setSaveError(message);
-      Alert.alert('Unable to export reviewer', message);
+      showAlert('Unable to export reviewer', message);
+      return;
     } finally {
       setIsSaving(false);
+    }
+
+    if (await saveReviewer('Exported', saved)) {
+      setStep('detail');
     }
   };
 
@@ -367,6 +392,7 @@ export function CreateReviewerFlow({
         onBack={() => setStep('setup')}
         onMaterialRemoved={untrackSavedMaterial}
         onMaterialSaved={trackSavedMaterial}
+        selectedIds={sourceMaterialIds}
       />
     );
   }
@@ -376,7 +402,12 @@ export function CreateReviewerFlow({
       <ReviewerStudyPage
         initialMode={studyMode}
         reviewer={studyReviewer}
-        onBack={() => setStudyReviewer(null)}
+        onBack={() => {
+          setCreatedReviewer(
+            savedReviewers.find((reviewer) => reviewer.id === studyReviewer.id) ?? studyReviewer
+          );
+          setStudyReviewer(null);
+        }}
       />
     );
   }
@@ -408,7 +439,13 @@ export function CreateReviewerFlow({
         errorMessage={saveError}
         isGenerating={isGenerating}
         isSaving={isSaving}
-        onBack={() => setStep('extracting')}
+        onBack={() => {
+          setSaveError(null);
+          setStep('extracting');
+        }}
+        onDeleteQuestion={(id) =>
+          setGeneratedQuestions((current) => current.filter((question) => question.id !== id))
+        }
         onExport={() => setStep('export')}
         onSave={handleSaveReviewer}
         onRegenerate={generateAiQuestions}
@@ -426,6 +463,9 @@ export function CreateReviewerFlow({
         reviewerTitle={reviewerTitle}
         theme={theme}
         isSaving={isSaving}
+        errorMessage={saveError}
+        questions={generatedQuestions}
+        subtitle={`${effectiveSubject} · ${difficulty}`}
         onBack={() => setStep('questions')}
         onDownload={handleExportReviewer}
         onFormatChange={setFormat}
@@ -445,7 +485,6 @@ export function CreateReviewerFlow({
     return (
       <ReviewerDetailScreen
         category={category}
-        mastery={mastery}
         reviewer={createdReviewer}
         generatedQuestions={createdReviewer?.generatedQuestions ?? generatedQuestions}
         reviewerTitle={reviewerTitle}
@@ -495,6 +534,8 @@ export function CreateReviewerFlow({
       }}
       onGenerate={handleGenerate}
       onAddDocument={() => setStep('materials')}
+      onApplyRecommendedMix={applyRecommendedMix}
+      attachedCount={sourceMaterialIds.length}
       onQuestionCountChange={updateQuestionCount}
       onSubjectChange={setSubject}
       onTitleChange={setTitle}
@@ -514,7 +555,10 @@ async function buildExtractionSummary({
   const materials = materialIds.length > 0 ? await fetchLearningMaterialsByIds(materialIds) : [];
   const readableMaterials = materials.filter((material) => material.extractedText?.trim());
   const sourceText = buildSourceText(materials);
-  const detectedTopics = detectTopics(sourceText, materials);
+  const readableText = readableMaterials.map((material) => material.extractedText).join('\n');
+  const detectedTopics = detectTopics(
+    readableText || materials.map((material) => material.title).join('\n')
+  );
   const detectedSubject =
     currentSubject.trim() ||
     selectedLibrary?.name ||
@@ -535,13 +579,13 @@ async function buildExtractionSummary({
   }
 
   return {
-    characterCount: sourceText.length,
+    characterCount: readableText.length,
     detectedSubject,
     detectedTopics,
     materialCount: materials.length,
     materials,
-    previewText: sourceText
-      ? sourceText.replace(/\s+/g, ' ').trim().slice(0, 360)
+    previewText: readableText
+      ? readableText.replace(/\s+/g, ' ').trim().slice(0, 360)
       : `No extracted text yet. The reviewer will use ${detectedSubject} and your configuration.`,
     readableCount: readableMaterials.length,
     sourceText,
@@ -609,7 +653,8 @@ function detectSubject(text: string, materials: MaterialPreview[], topics: strin
     .map((signal) => ({
       subject: signal.subject,
       score: signal.terms.reduce(
-        (total, term) => total + (haystack.includes(term) ? term.length : 0),
+        (total, term) =>
+          total + (new RegExp(`\\b${term}(?:s|es)?\\b`).test(haystack) ? term.length : 0),
         0
       ),
     }))
@@ -618,13 +663,13 @@ function detectSubject(text: string, materials: MaterialPreview[], topics: strin
   return ranked[0]?.score ? ranked[0].subject : '';
 }
 
-function detectTopics(text: string, materials: MaterialPreview[]) {
+function detectTopics(text: string) {
   const candidates = new Map<string, number>();
-  const source = `${materials.map((material) => material.title).join(' ')} ${text}`
-    .replace(/[\r\n]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .slice(0, 10000);
-  const phraseMatches = source.match(/\b[A-Z][a-zA-Z]+(?:\s+[A-Z]?[a-zA-Z]+){0,2}\b/g) ?? [];
+  // Matching line by line keeps a heading from merging with the text under it.
+  const phraseMatches = text
+    .slice(0, 10000)
+    .split(/\n+/)
+    .flatMap((line) => line.match(/\b[A-Z][a-zA-Z]+(?: [A-Z][a-zA-Z]+){0,2}\b/g) ?? []);
   const stopWords = new Set([
     'This',
     'That',
@@ -632,8 +677,17 @@ function detectTopics(text: string, materials: MaterialPreview[]) {
     'And',
     'For',
     'Your',
-    'Source',
-    'Type',
+    'These',
+    'Those',
+    'There',
+    'They',
+    'When',
+    'What',
+    'Where',
+    'Which',
+    'While',
+    'With',
+    'From',
     'Document',
     'Image',
   ]);
@@ -660,8 +714,8 @@ function buildSetupGuidance(context: ReturnType<typeof buildCalculatedStudyConte
     return `Based on your saved reviewer scores, TalinoQ recommends ${context.recommendedDifficulty} difficulty with extra practice on ${focus.name}.`;
   }
 
-  if (context.analytics.reviewerCount > 0) {
-    return `TalinoQ calculated ${context.analytics.examReadiness}% exam readiness from ${context.analytics.reviewerCount} reviewer(s). Recommended difficulty: ${context.recommendedDifficulty}.`;
+  if (context.analytics.studiedCount > 0) {
+    return `TalinoQ calculated ${context.analytics.examReadiness}% exam readiness from ${context.analytics.studiedCount} studied reviewer(s). Recommended difficulty: ${context.recommendedDifficulty}.`;
   }
 
   return 'Add learning materials and TalinoQ will calculate subject, topics, and reviewer targets from your real saved sources.';
@@ -679,6 +733,7 @@ function QuestionGenerationScreen({
   reviewerTitle,
   subject,
   onBack,
+  onDeleteQuestion,
   onExport,
   onRegenerate,
   onSave,
@@ -694,24 +749,31 @@ function QuestionGenerationScreen({
   reviewerTitle: string;
   subject: string;
   onBack: () => void;
+  onDeleteQuestion: (questionId: string) => void;
   onExport: () => void;
   onRegenerate: () => void;
   onSave: () => void;
 }) {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <FlowHeader title="Generating Reviewer" subtitle="AI question draft" onBack={onBack} />
+      <FlowHeader title="Reviewer Questions" subtitle="AI question draft" onBack={onBack} />
       <ScrollView
         contentContainerStyle={styles.questionContent}
         showsVerticalScrollIndicator={false}>
         <View style={styles.aiHeroIcon}>
           <Bot size={26} color="#004f4c" />
         </View>
-        <Text style={styles.igniteTitle}>Igniting Intelligence...</Text>
+        <Text style={styles.igniteTitle}>
+          {isGenerating
+            ? 'Writing Your Questions...'
+            : generatedQuestions.length > 0
+              ? 'Your Draft Is Ready'
+              : 'No Questions Yet'}
+        </Text>
         <Text style={styles.igniteCopy}>
-          TalinoQ scanned {extractionSummary?.materialCount ?? 0} source
-          {(extractionSummary?.materialCount ?? 0) === 1 ? '' : 's'} and is crafting reviewer items
-          from readable extracted text.
+          {extractionSummary?.readableCount
+            ? `Based on ${extractionSummary.readableCount} readable source${extractionSummary.readableCount === 1 ? '' : 's'}. Check the answers before you study.`
+            : 'Based on your subject only, with no source text. Check the answers before you study.'}
         </Text>
 
         <View style={styles.processingList}>
@@ -725,12 +787,14 @@ function QuestionGenerationScreen({
             }
           />
           <ProcessingRow
-            done={Boolean(extractionSummary?.detectedTopics.length)}
+            done={Boolean(extractionSummary)}
             title="Analyzing key topics"
             subtitle={
               extractionSummary?.detectedTopics.length
                 ? extractionSummary.detectedTopics.slice(0, 3).join(', ')
-                : 'Finding core concepts...'
+                : extractionSummary
+                  ? 'No source text to analyze'
+                  : 'Finding core concepts...'
             }
           />
           <ProcessingRow
@@ -740,7 +804,9 @@ function QuestionGenerationScreen({
             subtitle={
               generatedQuestions.length > 0
                 ? `${generatedQuestions.length} AI questions ready`
-                : 'Writing questions, explanations, and answer keys...'
+                : isGenerating
+                  ? 'Writing questions, explanations, and answer keys...'
+                  : 'Not generated yet'
             }
           />
         </View>
@@ -760,19 +826,28 @@ function QuestionGenerationScreen({
         <View style={styles.generatedHeader}>
           <Text style={styles.generatedTitle}>{reviewerTitle}</Text>
           <Text style={styles.generatedMeta}>
-            {generatedQuestions.length || estimatedItems} questions generated from{' '}
-            {subject || 'source material'} - {difficulty}
+            {generatedQuestions.length > 0
+              ? `${generatedQuestions.length} questions`
+              : `${estimatedItems} questions planned`}{' '}
+            - {subject} - {difficulty}
           </Text>
         </View>
 
         {isGenerating && generatedQuestions.length === 0 ? (
           <View style={styles.busyRow}>
             <ActivityIndicator color="#004f4c" />
-            <Text style={styles.busyText}>Igniting intelligence from your source material...</Text>
+            <Text style={styles.busyText}>This can take up to a minute...</Text>
           </View>
         ) : (
           <View style={styles.actionRow}>
-            <TouchableOpacity activeOpacity={0.85} onPress={onExport} style={styles.exportButton}>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={isSaving || generatedQuestions.length === 0}
+              onPress={onExport}
+              style={[
+                styles.exportButton,
+                (isSaving || generatedQuestions.length === 0) && styles.disabledButton,
+              ]}>
               <ArrowDownToLine size={13} color="#ffffff" />
               <Text style={styles.exportButtonText}>Export</Text>
             </TouchableOpacity>
@@ -798,14 +873,20 @@ function QuestionGenerationScreen({
 
         {errorMessage ? <Text style={styles.inlineErrorText}>{errorMessage}</Text> : null}
 
-        {generatedQuestions.slice(0, 3).map((question, index) => (
+        {generatedQuestions.map((question, index) => (
           <View key={question.id} style={styles.questionCard}>
             <Text style={styles.questionType}>
               Question {index + 1} - {question.concept}
             </Text>
             <View style={styles.questionTools}>
-              <Pencil size={15} color="#94a3b8" />
-              <Trash2 size={15} color="#94a3b8" />
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel={`Delete question ${index + 1}`}
+                disabled={isGenerating || isSaving}
+                hitSlop={12}
+                onPress={() => onDeleteQuestion(question.id)}>
+                <Trash2 size={17} color="#64748b" />
+              </TouchableOpacity>
             </View>
             <Text style={styles.questionPrompt}>{question.prompt}</Text>
             {question.options.length > 0 ? (
@@ -818,7 +899,7 @@ function QuestionGenerationScreen({
                 />
               ))
             ) : (
-              <Text style={styles.questionExplanation}>{question.explanation}</Text>
+              <Text style={styles.questionExplanation}>Answer: {getCorrectAnswer(question)}</Text>
             )}
           </View>
         ))}
@@ -834,7 +915,11 @@ function QuestionGenerationScreen({
             <RefreshCcw size={15} color="#ffffff" />
           )}
           <Text style={styles.primaryButtonText}>
-            {isGenerating ? 'Regenerating...' : 'Regenerate All Questions'}
+            {isGenerating
+              ? 'Generating...'
+              : generatedQuestions.length > 0
+                ? 'Regenerate All Questions'
+                : 'Try Again'}
           </Text>
         </TouchableOpacity>
       </ScrollView>
@@ -843,6 +928,9 @@ function QuestionGenerationScreen({
 }
 
 function ExportSettingsScreen({
+  errorMessage,
+  questions,
+  subtitle,
   format,
   includeAnswers,
   includeExplanations,
@@ -858,6 +946,9 @@ function ExportSettingsScreen({
   onToggleExplanations,
   onToggleHeader,
 }: {
+  errorMessage?: string | null;
+  questions: ReviewerQuestion[];
+  subtitle: string;
   format: ExportFormat;
   includeAnswers: boolean;
   includeExplanations: boolean;
@@ -901,7 +992,7 @@ function ExportSettingsScreen({
           />
           <ExportToggle
             label="AI Explanations"
-            subtitle="Step-by-step reasoning per question"
+            subtitle="A short explanation per question"
             value={includeExplanations}
             onValueChange={onToggleExplanations}
           />
@@ -930,35 +1021,31 @@ function ExportSettingsScreen({
             <ArrowDownToLine size={15} color="#ffffff" />
           )}
           <Text style={styles.primaryButtonText}>
-            {isSaving ? 'Saving reviewer...' : 'Download Reviewer'}
+            {isSaving ? 'Preparing file...' : `Export ${format}`}
           </Text>
         </TouchableOpacity>
 
+        {errorMessage ? <Text style={styles.inlineErrorText}>{errorMessage}</Text> : null}
+
         <View style={styles.previewHeader}>
-          <Text style={styles.previewLabel}>Live Preview (Page 1 of 4)</Text>
-          <View style={styles.previewTools}>
-            <Search size={13} color="#64748b" />
-            <Plus size={13} color="#64748b" />
-          </View>
+          <Text style={styles.previewLabel}>Preview (first 3 of {questions.length} items)</Text>
         </View>
 
         <View style={styles.previewPage}>
           <View style={styles.previewTop}>
-            <View>
-              <Text style={styles.previewTitle}>
-                Introduction to {reviewerTitle.replace(' Reviewer', '')}
-              </Text>
-              <Text style={styles.previewSub}>FINAL REVIEWER - MODULE 3-4</Text>
+            <View style={styles.readyTextBlock}>
+              <Text style={styles.previewTitle}>{reviewerTitle}</Text>
+              <Text style={styles.previewSub}>{subtitle}</Text>
             </View>
             <View style={styles.previewIcon}>
               <Library size={20} color="#ffffff" />
             </View>
           </View>
-          <View style={styles.previewLine} />
-          <View style={styles.previewLineShort} />
-          <Text style={styles.previewQuestion}>
-            01. Which of the following best describes the principle of wave-particle duality?
-          </Text>
+          {questions.slice(0, 3).map((question, index) => (
+            <Text key={question.id} style={styles.previewQuestion}>
+              {index + 1}. {question.prompt}
+            </Text>
+          ))}
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -968,7 +1055,6 @@ function ExportSettingsScreen({
 function ReviewerDetailScreen({
   category,
   generatedQuestions,
-  mastery,
   reviewer,
   reviewerTitle,
   subject,
@@ -981,7 +1067,6 @@ function ReviewerDetailScreen({
 }: {
   category: string;
   generatedQuestions: ReviewerQuestion[];
-  mastery: number;
   reviewer: ReviewerRecord | null;
   reviewerTitle: string;
   subject: string;
@@ -992,6 +1077,9 @@ function ReviewerDetailScreen({
   onStartQuiz: () => void;
   onStudyFlashcards: () => void;
 }) {
+  const mastery = reviewer?.masteryScore ?? 0;
+  const studied = reviewer ? isStudied(reviewer) : false;
+
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <FlowHeader title="Reviewer Ready" subtitle="Study or export" onBack={onBack} />
@@ -1011,7 +1099,7 @@ function ReviewerDetailScreen({
         <View style={styles.detailStatsRow}>
           <View style={styles.detailStat}>
             <Text style={styles.detailStatLabel}>Mastery Score</Text>
-            <Text style={styles.masteryValue}>{mastery}%</Text>
+            <Text style={styles.masteryValue}>{studied ? `${mastery}%` : 'New'}</Text>
             <View style={styles.masteryTrack}>
               <View style={[styles.masteryFill, { width: `${mastery}%` as `${number}%` }]} />
             </View>
@@ -1056,7 +1144,7 @@ function ReviewerDetailScreen({
             <Text style={styles.miniButtonText}>Edit Reviewer</Text>
           </TouchableOpacity>
           <TouchableOpacity activeOpacity={0.8} onPress={onExport} style={styles.miniButtonActive}>
-            <Text style={styles.miniButtonActiveText}>Export PDF</Text>
+            <Text style={styles.miniButtonActiveText}>Export</Text>
           </TouchableOpacity>
           <TouchableOpacity
             activeOpacity={0.8}
@@ -1068,11 +1156,9 @@ function ReviewerDetailScreen({
 
         <View style={styles.sectionHeaderCompact}>
           <Text style={styles.topicsTitle}>Topics Covered</Text>
-          <Text style={styles.viewAllText}>View All</Text>
         </View>
-        {Array.from(new Set(generatedQuestions.map((question) => question.concept)))
-          .slice(0, 4)
-          .map((topic) => (
+        {Array.from(new Set(generatedQuestions.map((question) => question.concept))).map(
+          (topic) => (
             <TopicRow
               key={topic}
               title={topic}
@@ -1080,7 +1166,8 @@ function ReviewerDetailScreen({
                 generatedQuestions.filter((question) => question.concept === topic).length
               } question(s)`}
             />
-          ))}
+          )
+        )}
 
         <View style={styles.generatedArtwork}>
           <View style={styles.artBurst} />
@@ -1103,6 +1190,8 @@ function FlowHeader({
   subtitle: string;
   onBack: () => void;
 }) {
+  useHardwareBack(onBack);
+
   return (
     <View style={styles.flowHeader}>
       <TouchableOpacity
@@ -1230,7 +1319,7 @@ function ExportToggle({
 
 function TopicRow({ title, subtitle }: { title: string; subtitle: string }) {
   return (
-    <TouchableOpacity activeOpacity={0.82} style={styles.topicRow}>
+    <View style={styles.topicRow}>
       <View style={styles.topicIcon}>
         <BookOpen size={17} color="#008c84" />
       </View>
@@ -1238,24 +1327,23 @@ function TopicRow({ title, subtitle }: { title: string; subtitle: string }) {
         <Text style={styles.topicTitle}>{title}</Text>
         <Text style={styles.topicSubtitle}>{subtitle}</Text>
       </View>
-      <Text style={styles.topicChevron}>›</Text>
-    </TouchableOpacity>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
-    backgroundColor: '#f8fafc',
+    backgroundColor: APP_PAGE_BACKGROUND,
     flex: 1,
   },
   flowHeader: {
     alignItems: 'center',
-    backgroundColor: '#f8fafc',
+    backgroundColor: APP_PAGE_BACKGROUND,
     borderBottomColor: '#e2e8f0',
     borderBottomWidth: 1,
     flexDirection: 'row',
     gap: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
     paddingVertical: 12,
   },
   flowBackButton: {
@@ -1286,8 +1374,9 @@ const styles = StyleSheet.create({
     width: 42,
   },
   setupContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+    paddingTop: 18,
+    paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
   setupTitle: {
     color: '#172033',
@@ -1591,8 +1680,9 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   extractionContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+    paddingTop: 18,
+    paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
   scanHero: {
     alignItems: 'center',
@@ -1727,8 +1817,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   questionContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+    paddingTop: 18,
+    paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
   aiHeroIcon: {
     alignItems: 'center',
@@ -1924,8 +2015,9 @@ const styles = StyleSheet.create({
     paddingVertical: 15,
   },
   exportContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+    paddingTop: 18,
+    paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
   exportPanel: {
     backgroundColor: '#f2fbfb',
@@ -2088,8 +2180,9 @@ const styles = StyleSheet.create({
     marginTop: 40,
   },
   detailContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+    paddingTop: 18,
+    paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
   detailEyebrow: {
     color: '#008c84',

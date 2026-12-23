@@ -1,6 +1,5 @@
-import * as FileSystem from 'expo-file-system';
-
 import type { FileMaterialKind, MaterialSourceType } from '@/lib/learningMaterials';
+import { readFileAsText } from '@/lib/localFiles';
 import { extractTextFromFile } from '@/lib/ocrService';
 import { extractPdfTextFromLocal } from '@/lib/pdfExtraction';
 
@@ -29,12 +28,23 @@ const allowedMimeTypes = new Set([
   'image/heif',
 ]);
 
+/** MIME types offered in the file picker. */
+export const SUPPORTED_MATERIAL_TYPES = [
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'text/plain',
+  'image/jpeg',
+  'image/png',
+  'image/heic',
+  'image/heif',
+];
+
 export function validatePickedMaterial(file: PickedMaterialFile) {
   const sourceType = getMaterialSourceType(file.name, file.mimeType);
 
   if (sourceType === 'unknown') {
     throw new Error(
-      'Unsupported file type. Please upload a PDF, DOCX, JPG, JPEG, PNG, or HEIC file.'
+      'Unsupported file type. Please upload a PDF, DOCX, TXT, JPG, PNG, or HEIC file.'
     );
   }
 
@@ -55,7 +65,7 @@ export async function extractPickedMaterialText(
   const sourceType = validatePickedMaterial(file);
 
   if (isPlainTextFile(file.name, file.mimeType)) {
-    const extractedText = await FileSystem.readAsStringAsync(file.uri);
+    const extractedText = await readFileAsText(file.uri);
 
     return {
       extractedText: extractedText.trim(),
@@ -75,11 +85,10 @@ export async function extractPickedMaterialText(
 
     return {
       extractedText: extraction.text,
-      extractionMessage:
-        extraction.text.trim()
-          ? 'I extracted readable text from this PDF.'
-          : extraction.warning ||
-            'The PDF uploaded, but I could not find readable selectable text in it.',
+      extractionMessage: extraction.text.trim()
+        ? 'I extracted readable text from this PDF.'
+        : extraction.warning ||
+          'The PDF uploaded, but I could not find readable selectable text in it.',
       sourceType,
     };
   }
@@ -125,6 +134,7 @@ function getMaterialSourceType(fileName: string, mimeType?: string): MaterialSou
     if (normalizedMime.startsWith('image/')) return 'image';
   }
 
+  if (isPlainTextFile(fileName, mimeType)) return 'text';
   if (normalizedName.endsWith('.pdf')) return 'pdf';
   if (normalizedName.endsWith('.docx')) return 'docx';
   if (/\.(jpg|jpeg|png|heic|heif)$/i.test(normalizedName)) return 'image';
@@ -133,5 +143,5 @@ function getMaterialSourceType(fileName: string, mimeType?: string): MaterialSou
 }
 
 function isPlainTextFile(fileName: string, mimeType?: string) {
-  return mimeType?.toLowerCase().startsWith('text/') || /\.txt$/i.test(fileName);
+  return mimeType?.toLowerCase() === 'text/plain' || /\.txt$/i.test(fileName);
 }

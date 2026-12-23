@@ -12,11 +12,47 @@ type AiMentorResponse = {
   model?: string;
 };
 
-export async function askTalinoqMentor(messages: AiMentorMessage[]) {
+type AskMentorOptions = {
+  /** "reviewer" asks for a longer, JSON-only reply. */
+  mode?: 'chat' | 'reviewer';
+};
+
+const MAX_HISTORY_MESSAGES = 12;
+const MAX_HISTORY_MESSAGE_LENGTH = 2000;
+const MAX_HISTORY_LENGTH = 8000;
+const MAX_PROMPT_LENGTH = 15000;
+
+/** Keeps the newest history that fits the AI proxy limits instead of having the request rejected. */
+export function fitMessagesToLimits(messages: AiMentorMessage[]) {
+  const usable = messages.filter((message) => message.content.trim());
+  const latest = usable.at(-1);
+
+  if (!latest) {
+    return [];
+  }
+
+  const history: AiMentorMessage[] = [];
+  let remaining = MAX_HISTORY_LENGTH;
+
+  for (const { role, content } of usable.slice(-MAX_HISTORY_MESSAGES, -1).reverse()) {
+    const trimmed = content.slice(0, MAX_HISTORY_MESSAGE_LENGTH);
+    remaining -= trimmed.length;
+    if (remaining < 0) break;
+    history.unshift({ role, content: trimmed });
+  }
+
+  return [...history, { ...latest, content: latest.content.slice(0, MAX_PROMPT_LENGTH) }];
+}
+
+export async function askTalinoqMentor(
+  allMessages: AiMentorMessage[],
+  { mode = 'chat' }: AskMentorOptions = {}
+) {
+  const messages = fitMessagesToLimits(allMessages);
   const proxyUrl = process.env.EXPO_PUBLIC_AI_PROXY_URL?.trim();
 
   if (proxyUrl) {
-    return askTalinoqMentorProxy(proxyUrl, messages);
+    return askTalinoqMentorProxy(proxyUrl, messages, mode);
   }
 
   if (process.env.EXPO_PUBLIC_USE_FIREBASE_AI !== 'true') {
@@ -30,16 +66,16 @@ export async function askTalinoqMentor(messages: AiMentorMessage[]) {
   }
 
   const functions = getFunctions(firebaseApp, 'asia-southeast1');
-  const askMentor = httpsCallable<{ messages: AiMentorMessage[] }, AiMentorResponse>(
+  const askMentor = httpsCallable<{ messages: AiMentorMessage[]; mode: string }, AiMentorResponse>(
     functions,
     'talinoqGroqChat'
   );
-  const result = await askMentor({ messages });
+  const result = await askMentor({ messages, mode });
 
   return result.data;
 }
 
-async function askTalinoqMentorProxy(proxyUrl: string, messages: AiMentorMessage[]) {
+async function askTalinoqMentorProxy(proxyUrl: string, messages: AiMentorMessage[], mode: string) {
   const currentUser = firebaseAuth?.currentUser;
 
   if (!currentUser) {
@@ -53,7 +89,7 @@ async function askTalinoqMentorProxy(proxyUrl: string, messages: AiMentorMessage
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ messages }),
+    body: JSON.stringify({ messages, mode }),
   });
   const payload = await readAiProxyPayload(response);
 

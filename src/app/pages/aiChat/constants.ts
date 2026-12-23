@@ -21,12 +21,7 @@ export const materialActionSuggestions = [
   'Explain this',
 ];
 
-export const contentSourceOptions = [
-  'Paste notes',
-  'Upload scanned text',
-  'Type manually',
-  'Topic only',
-];
+export const contentSourceOptions = ['Paste notes', 'Upload a file', 'Type manually', 'Topic only'];
 
 export const formatOptions = ['Summary reviewer', 'Flashcards', 'Quiz questions', 'Mixed reviewer'];
 
@@ -40,6 +35,7 @@ export const emptyDraft: DraftReviewer = {
   topic: '',
   contentSource: null,
   sourceContent: '',
+  sourceMaterialId: null,
   format: null,
   difficulty: null,
 };

@@ -3,6 +3,7 @@ import { Image, Text, View } from 'react-native';
 import { AI_LOGO } from '@/app/pages/aiChat/constants';
 import { styles } from '@/app/pages/aiChat/styles';
 import type { ChatMessage } from '@/app/pages/aiChat/types';
+import { parseChatMarkdown } from '@/lib/chatMarkdown';
 
 type MentorMessageProps = {
   text: string;
@@ -24,7 +25,17 @@ export function MentorMessage({ text, time, tone }: MentorMessageProps) {
             tone === 'success' && styles.mentorBubbleSuccess,
             tone === 'warning' && styles.mentorBubbleWarning,
           ]}>
-          <Text style={styles.mentorText}>{text}</Text>
+          <Text style={styles.mentorText}>
+            {parseChatMarkdown(text).map((segment, index) =>
+              segment.bold ? (
+                <Text key={index} style={styles.mentorTextBold}>
+                  {segment.text}
+                </Text>
+              ) : (
+                segment.text
+              )
+            )}
+          </Text>
         </View>
 
         <Text style={styles.mentorMeta}>TalinoQ AI - {time}</Text>

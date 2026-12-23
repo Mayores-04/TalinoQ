@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { getAuthErrorMessage } from '@/lib/authErrors';
 import { ArrowRight, LockKeyhole, Mail, ShieldCheck, User } from 'lucide-react-native';
 
 import { AuthShell } from '@/components/auth/AuthShell';
@@ -66,7 +67,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
       showSuccess('Account created. You can continue learning with TalinoQ.');
       onAuthenticated?.();
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Unable to create account right now.');
+      showError(getAuthErrorMessage(error, 'Unable to create account right now.'));
     } finally {
       setIsBusy(false);
     }
@@ -78,7 +79,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     setMessage(undefined);
 
     if (!canUseGoogle) {
-      showError('Add a Google OAuth client ID in .env to register with Google.');
+      showError('Google sign-up is not available yet. Use your email instead.');
       return;
     }
 
@@ -86,6 +87,8 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     try {
       await signInWithGoogle();
       onAuthenticated?.();
+    } catch (error) {
+      showError(getAuthErrorMessage(error, 'Unable to sign in with Google.'));
     } finally {
       setIsBusy(false);
     }
@@ -93,7 +96,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
 
   return (
     <AuthShell centerContent={false}>
-      <View className="gap-5 py-8" style={styles.screen}>
+      <View className="w-full gap-5 py-8">
         <View className="items-center">
           <BrandLogo compact showMascot={false} />
         </View>
@@ -217,9 +220,3 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     </AuthShell>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    width: '100%',
-  },
-});

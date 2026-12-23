@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Image,
   PanResponder,
@@ -32,7 +31,8 @@ import {
   type FileMaterialKind,
   type MaterialPreview,
 } from '../../../lib/learningMaterials';
-import { extractPickedMaterialText } from '@/lib/materialExtraction';
+import { showAlert } from '@/lib/dialogs';
+import { extractPickedMaterialText, SUPPORTED_MATERIAL_TYPES } from '@/lib/materialExtraction';
 import { extractPdfTextFromRemote } from '@/lib/pdfExtraction';
 import { FlowHeader } from './reviewerCommon';
 import { styles } from './reviewerStyles';
@@ -43,45 +43,63 @@ export default function LearningMaterialsScreen({
   onBack,
   onMaterialRemoved,
   onMaterialSaved,
+  selectedIds,
 }: {
   libraryId?: string | null;
   libraryName?: string | null;
   onBack: () => void;
   onMaterialRemoved?: (materialId: string) => void;
   onMaterialSaved?: (materialId: string) => void;
+  selectedIds: string[];
 }) {
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [busy, setBusy] = useState(false);
-  const [materials, setMaterials] = useState<MaterialPreview[]>([]);
+  const [savedMaterials, setSavedMaterials] = useState<MaterialPreview[]>([]);
+  const [pendingMaterials, setPendingMaterials] = useState<MaterialPreview[]>([]);
+  const materials = [...pendingMaterials, ...savedMaterials];
 
   useEffect(() => {
-    return subscribeToLearningMaterials(setMaterials);
-  }, []);
+    return subscribeToLearningMaterials(libraryId ?? null, setSavedMaterials);
+  }, [libraryId]);
 
   const pushMaterial = (item: MaterialPreview) => {
-    setMaterials((current) => [item, ...current].slice(0, 6));
+    setPendingMaterials((current) => [item, ...current]);
   };
 
   const updateMaterial = (id: string, updates: Partial<MaterialPreview>) => {
-    setMaterials((current) =>
+    setPendingMaterials((current) =>
       current.map((item) => (item.id === id ? { ...item, ...updates } : item))
     );
   };
 
-  const removeMaterial = async (item: MaterialPreview) => {
-    if (item.status === 'Uploading') {
-      Alert.alert('Upload in progress', 'Wait until this material finishes uploading.');
+  const dropPendingMaterial = (id: string) => {
+    setPendingMaterials((current) => current.filter((item) => item.id !== id));
+  };
+
+  const removeMaterial = (item: MaterialPreview) => {
+    if (item.status === 'Failed' && pendingMaterials.includes(item)) {
+      dropPendingMaterial(item.id);
       return;
     }
 
-    setMaterials((current) => current.filter((material) => material.id !== item.id));
+    if (pendingMaterials.includes(item)) {
+      showAlert('Upload in progress', 'Wait until this material finishes uploading.');
+      return;
+    }
 
+    showAlert('Delete material?', `${item.title} will be deleted from your account.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => void deleteMaterial(item) },
+    ]);
+  };
+
+  const deleteMaterial = async (item: MaterialPreview) => {
     try {
       await deleteLearningMaterial(item.id);
       onMaterialRemoved?.(item.id);
     } catch (error) {
-      Alert.alert(
+      showAlert(
         'Remove failed',
         error instanceof Error ? error.message : 'Please try again in a moment.'
       );
@@ -130,15 +148,20 @@ export default function LearningMaterialsScreen({
         libraryId,
         libraryName,
       });
+      // From here the saved list shows it, with its real ID.
+      onMaterialSaved?.(savedMaterial.id);
+      dropPendingMaterial(id);
       const remoteExtraction =
         extraction.sourceType === 'pdf' && !extraction.extractedText
           ? await extractPdfTextFromRemote(savedMaterial.remoteUrl)
           : null;
       const extractedText = remoteExtraction?.text || extraction.extractedText;
-      const extractionMessage =
-        remoteExtraction?.text
-          ? 'I extracted readable text from this PDF.'
-          : remoteExtraction?.warning || extraction.extractionMessage;
+      const extractionMessage = getReadableExtractionMessage({
+        localMessage: extraction.extractionMessage,
+        remoteWarning: remoteExtraction?.warning,
+        sourceType: extraction.sourceType,
+        text: extractedText,
+      });
 
       if (remoteExtraction) {
         await updateLearningMaterial(savedMaterial.id, {
@@ -147,16 +170,7 @@ export default function LearningMaterialsScreen({
         });
       }
 
-      onMaterialSaved?.(savedMaterial.id);
-      updateMaterial(id, {
-        extractedText,
-        previewUri: savedMaterial.remoteUrl,
-        remoteUrl: savedMaterial.remoteUrl,
-        sourceType: extraction.sourceType,
-        status: extractedText ? 'Ready' : (savedMaterial.status ?? 'Saved'),
-        subtitle: extractionMessage,
-      });
-      Alert.alert(
+      showAlert(
         'Material added',
         extractedText
           ? 'Your learning material is saved and readable by TalinoQ AI.'
@@ -173,7 +187,7 @@ export default function LearningMaterialsScreen({
   const pickDocument = async () => {
     try {
       const result: any = await DocumentPicker.getDocumentAsync({
-        type: '*/*',
+        type: SUPPORTED_MATERIAL_TYPES,
         copyToCacheDirectory: true,
         multiple: false,
       });
@@ -197,7 +211,7 @@ export default function LearningMaterialsScreen({
         subtitle: 'Document preview',
       });
     } catch (error: any) {
-      Alert.alert('Document upload failed', error?.message ?? String(error));
+      showAlert('Document upload failed', error?.message ?? String(error));
     }
   };
 
@@ -205,7 +219,7 @@ export default function LearningMaterialsScreen({
     try {
       const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission needed', 'Allow photo library access to attach an image.');
+        showAlert('Permission needed', 'Allow photo library access to attach an image.');
         return;
       }
 
@@ -229,7 +243,7 @@ export default function LearningMaterialsScreen({
         subtitle: 'Gallery preview',
       });
     } catch (error: any) {
-      Alert.alert('Image upload failed', error?.message ?? String(error));
+      showAlert('Image upload failed', error?.message ?? String(error));
     }
   };
 
@@ -237,7 +251,7 @@ export default function LearningMaterialsScreen({
     try {
       const permission = await ImagePicker.requestCameraPermissionsAsync();
       if (!permission.granted) {
-        Alert.alert('Permission needed', 'Allow camera access to scan a document.');
+        showAlert('Permission needed', 'Allow camera access to scan a document.');
         return;
       }
 
@@ -261,7 +275,7 @@ export default function LearningMaterialsScreen({
         subtitle: 'Camera preview',
       });
     } catch (error: any) {
-      Alert.alert('Camera upload failed', error?.message ?? String(error));
+      showAlert('Camera upload failed', error?.message ?? String(error));
     }
   };
 
@@ -270,7 +284,7 @@ export default function LearningMaterialsScreen({
     const trimmedTitle = linkTitle.trim();
 
     if (!trimmedUrl) {
-      Alert.alert('Missing link', 'Paste a learning material link first.');
+      showAlert('Missing link', 'Paste a learning material link first.');
       return;
     }
 
@@ -283,19 +297,11 @@ export default function LearningMaterialsScreen({
         libraryName
       );
       onMaterialSaved?.(savedMaterial.id);
-      pushMaterial({
-        id: `link-${Date.now()}`,
-        kind: 'link',
-        title: trimmedTitle || trimmedUrl,
-        subtitle: trimmedUrl,
-        status: 'Saved',
-        url: trimmedUrl,
-      });
-      Alert.alert('Link saved', 'Your learning material link was added to the library.');
+      showAlert('Link saved', 'Your learning material link was added to the library.');
       setLinkTitle('');
       setLinkUrl('');
     } catch (error: any) {
-      Alert.alert('Link save failed', error?.message ?? String(error));
+      showAlert('Link save failed', error?.message ?? String(error));
     } finally {
       setBusy(false);
     }
@@ -325,6 +331,7 @@ export default function LearningMaterialsScreen({
         <View style={styles.materialsGrid}>
           <TouchableOpacity
             activeOpacity={0.88}
+            disabled={busy}
             onPress={pickDocument}
             style={styles.materialsActionCard}>
             <View style={styles.materialsActionIcon}>
@@ -332,12 +339,13 @@ export default function LearningMaterialsScreen({
             </View>
             <Text style={styles.materialsActionTitle}>Upload Document</Text>
             <Text style={styles.materialsActionCopy}>
-              Pick PDF, DOCX, or other files from your device.
+              Pick a PDF, DOCX, or TXT file from your device.
             </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             activeOpacity={0.88}
+            disabled={busy}
             onPress={openCamera}
             style={[styles.materialsActionCard, styles.materialsActionCardAccent]}>
             <View style={[styles.materialsActionIcon, styles.materialsActionIconAccent]}>
@@ -353,6 +361,7 @@ export default function LearningMaterialsScreen({
 
           <TouchableOpacity
             activeOpacity={0.88}
+            disabled={busy}
             onPress={pickImage}
             style={styles.materialsActionCard}>
             <View style={styles.materialsActionIcon}>
@@ -371,7 +380,7 @@ export default function LearningMaterialsScreen({
               </View>
               <Text style={styles.materialsActionTitle}>Send Link</Text>
               <Text style={styles.materialsActionCopy}>
-                Save a web resource, article, or notes link.
+                Keep a link for reference. TalinoQ cannot read web pages yet.
               </Text>
             </View>
           </View>
@@ -399,6 +408,7 @@ export default function LearningMaterialsScreen({
           <View style={styles.linkActionsRow}>
             <TouchableOpacity
               activeOpacity={0.85}
+              disabled={busy}
               onPress={saveLink}
               style={[styles.linkButton, { flex: 1 }]}>
               <Sparkles size={15} color="#ffffff" />
@@ -418,14 +428,14 @@ export default function LearningMaterialsScreen({
 
         <View style={styles.materialsPreviewCard}>
           <View style={styles.materialsPreviewHeader}>
-            <Text style={styles.sectionTitle}>Preview</Text>
-            <Text style={styles.materialsPreviewCount}>{materials.length} item(s)</Text>
+            <Text style={styles.sectionTitle}>Your Materials</Text>
+            <Text style={styles.materialsPreviewCount}>{selectedIds.length} attached</Text>
           </View>
 
           {materials.length === 0 ? (
             <View style={styles.materialsPreviewEmpty}>
               <Text style={styles.materialsPreviewEmptyText}>
-                Your uploaded materials will appear here with a Cloudinary preview.
+                No materials yet. Upload a file, take a photo, or save a link above.
               </Text>
             </View>
           ) : (
@@ -434,6 +444,15 @@ export default function LearningMaterialsScreen({
                 <SwipeableMaterialPreview
                   key={item.id}
                   item={item}
+                  attached={selectedIds.includes(item.id)}
+                  onToggleAttached={
+                    pendingMaterials.includes(item)
+                      ? undefined
+                      : () =>
+                          selectedIds.includes(item.id)
+                            ? onMaterialRemoved?.(item.id)
+                            : onMaterialSaved?.(item.id)
+                  }
                   onRemove={() => removeMaterial(item)}
                 />
               ))}
@@ -444,7 +463,7 @@ export default function LearningMaterialsScreen({
         {busy ? (
           <View style={styles.busyRow}>
             <ActivityIndicator color="#004f4c" />
-            <Text style={styles.busyText}>Uploading to Cloudinary...</Text>
+            <Text style={styles.busyText}>Saving your material...</Text>
           </View>
         ) : null}
 
@@ -457,11 +476,43 @@ export default function LearningMaterialsScreen({
   );
 }
 
+function getReadableExtractionMessage({
+  localMessage,
+  remoteWarning,
+  sourceType,
+  text,
+}: {
+  localMessage: string;
+  remoteWarning?: string;
+  sourceType?: string;
+  text?: string;
+}) {
+  if (text?.trim()) {
+    return sourceType === 'pdf'
+      ? 'I extracted readable text from this PDF.'
+      : 'I extracted readable text from this material.';
+  }
+
+  if (sourceType === 'pdf' && remoteWarning?.toLowerCase().includes('download')) {
+    return 'PDF saved. I could not extract selectable text yet, so try a clearer PDF or paste notes for better AI questions.';
+  }
+
+  return (
+    remoteWarning ||
+    localMessage ||
+    'Material saved, but no readable text was extracted from it yet.'
+  );
+}
+
 function SwipeableMaterialPreview({
+  attached,
   item,
   onRemove,
+  onToggleAttached,
 }: {
+  attached: boolean;
   item: MaterialPreview;
+  onToggleAttached?: () => void;
   onRemove: () => void;
 }) {
   const translateX = useRef(new Animated.Value(0)).current;
@@ -548,30 +599,49 @@ function SwipeableMaterialPreview({
           <Text style={styles.materialsPreviewMeta} numberOfLines={2}>
             {item.subtitle}
           </Text>
-          {item.url || item.remoteUrl ? (
+          {(item.url ?? item.remoteUrl) && (item.url ?? item.remoteUrl) !== item.subtitle ? (
             <Text style={styles.materialsPreviewUrl} numberOfLines={1}>
               {item.url ?? item.remoteUrl}
             </Text>
           ) : null}
         </View>
 
-        <View
-          style={[
-            styles.materialsPreviewStatus,
-            (item.status === 'Saved' || item.status === 'Ready') &&
-              styles.materialsPreviewStatusSaved,
-            (item.status === 'Uploading' || item.status === 'Processing') &&
-              styles.materialsPreviewStatusUploading,
-            item.status === 'Failed' && styles.materialsPreviewStatusFailed,
-          ]}>
-          <Text
+        {onToggleAttached ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ selected: attached }}
+            accessibilityLabel={`${attached ? 'Detach' : 'Attach'} ${item.title}`}
+            hitSlop={10}
+            onPress={onToggleAttached}
             style={[
-              styles.materialsPreviewStatusText,
-              item.status === 'Failed' && styles.materialsPreviewStatusTextFailed,
+              styles.materialsPreviewStatus,
+              attached
+                ? styles.materialsPreviewStatusSaved
+                : styles.materialsPreviewStatusUploading,
             ]}>
-            {item.status}
-          </Text>
-        </View>
+            <Text style={styles.materialsPreviewStatusText}>
+              {attached ? 'Attached' : 'Attach'}
+            </Text>
+          </TouchableOpacity>
+        ) : (
+          <View
+            style={[
+              styles.materialsPreviewStatus,
+              (item.status === 'Saved' || item.status === 'Ready') &&
+                styles.materialsPreviewStatusSaved,
+              (item.status === 'Uploading' || item.status === 'Processing') &&
+                styles.materialsPreviewStatusUploading,
+              item.status === 'Failed' && styles.materialsPreviewStatusFailed,
+            ]}>
+            <Text
+              style={[
+                styles.materialsPreviewStatusText,
+                item.status === 'Failed' && styles.materialsPreviewStatusTextFailed,
+              ]}>
+              {item.status}
+            </Text>
+          </View>
+        )}
       </Animated.View>
     </View>
   );
