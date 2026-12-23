@@ -17,6 +17,7 @@ import {
   Box,
   Brain,
   Code2,
+  Download,
   Folder,
   Landmark,
   MoreVertical,
@@ -45,9 +46,11 @@ import {
   getCachedReviewers,
   subscribeToReviewers,
   updateReviewer,
+  type ReviewerExportFormat,
   type ReviewerRecord,
   type ReviewerStatus,
 } from '@/lib/reviewers';
+import { exportReviewerFile } from '@/lib/reviewerExport';
 import { ReviewerStudyPage, type ReviewerStudyMode } from '@/app/pages/reviewer/ReviewerStudyPage';
 
 type ReviewersPageProps = {
@@ -686,7 +689,7 @@ function LibraryModal({
       <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
         <View style={styles.managerSheet}>
           <View style={styles.managerHeader}>
-            <View>
+            <View style={styles.managerHeading}>
               <Text style={styles.managerEyebrow}>{library ? 'Edit Library' : 'New Library'}</Text>
               <Text style={styles.managerTitle}>
                 {library ? library.name : 'Create a Subject Folder'}
@@ -828,6 +831,23 @@ function ReviewerManagerModal({
     }
   };
 
+  const exportReviewer = async (format: ReviewerExportFormat) => {
+    setBusy(true);
+    try {
+      await exportReviewerFile({
+        title: reviewer.title,
+        subject: reviewer.subject,
+        difficulty: reviewer.difficulty,
+        questions: reviewer.generatedQuestions,
+        settings: { ...reviewer.exportSettings, format },
+      });
+    } catch (error) {
+      showAlert('Unable to export reviewer', getErrorMessage(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const confirmDelete = () => {
     showAlert('Delete reviewer?', `${reviewer.title} will be removed from your library.`, [
       { text: 'Cancel', style: 'cancel' },
@@ -854,7 +874,7 @@ function ReviewerManagerModal({
       <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
         <View style={styles.managerSheet}>
           <View style={styles.managerHeader}>
-            <View>
+            <View style={styles.managerHeading}>
               <Text style={styles.managerEyebrow}>Reviewer Details</Text>
               <Text style={styles.managerTitle}>{reviewer.title}</Text>
             </View>
@@ -886,6 +906,24 @@ function ReviewerManagerModal({
                 <PenLine size={17} color="#004f4c" />
                 <Text style={styles.studySecondaryText}>Answer Practice</Text>
               </TouchableOpacity>
+              <View style={styles.exportActionRow}>
+                {(['PDF', 'DOCX'] as ReviewerExportFormat[]).map((format) => (
+                  <TouchableOpacity
+                    key={format}
+                    accessibilityRole="button"
+                    activeOpacity={0.86}
+                    disabled={busy}
+                    onPress={() => exportReviewer(format)}
+                    style={[
+                      styles.studySecondaryAction,
+                      styles.exportAction,
+                      busy && styles.managerButtonDisabled,
+                    ]}>
+                    <Download size={17} color="#004f4c" />
+                    <Text style={styles.studySecondaryText}>Export {format}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
             </View>
 
             <Text style={styles.managerLabel}>Title</Text>
@@ -1490,6 +1528,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     marginBottom: 14,
   },
+  managerHeading: {
+    flex: 1,
+  },
   managerEyebrow: {
     color: '#007a80',
     fontSize: 10,
@@ -1608,6 +1649,13 @@ const styles = StyleSheet.create({
     gap: 8,
     justifyContent: 'center',
     minHeight: 46,
+  },
+  exportActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  exportAction: {
+    flex: 1,
   },
   studySecondaryText: {
     color: '#004f4c',
