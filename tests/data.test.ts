@@ -13,6 +13,7 @@ import {
   getEnumerationAnswers,
   MAX_REVIEWER_ITEMS,
   parseReviewerQuestions,
+  setCorrectOption,
 } from '@/lib/reviewerQuestions';
 import type { ReviewerRecord } from '@/lib/reviewers';
 import { combineSources, sampleText } from '@/lib/sourceText';
@@ -262,6 +263,34 @@ describe('getAuthErrorMessage', () => {
   });
 });
 
+describe('setCorrectOption', () => {
+  const [question] = parseReviewerQuestions(
+    JSON.stringify({
+      questions: [
+        {
+          prompt: 'Which risk is a disabled 2FA?',
+          options: ['M5', 'M10'],
+          answer: 'M5',
+          explanation: 'Because of M5.',
+        },
+      ],
+    })
+  );
+
+  it('moves the right answer and drops the old explanation', () => {
+    const fixed = setCorrectOption(question, 'b');
+
+    expect(getCorrectAnswer(fixed)).toBe('M10');
+    expect(fixed).toMatchObject({ answer: 'M10', explanation: '' });
+    expect(fixed.options.filter((option) => option.isCorrect)).toHaveLength(1);
+  });
+
+  it('changes nothing for the current answer or an unknown choice', () => {
+    expect(setCorrectOption(question, 'a')).toBe(question);
+    expect(setCorrectOption(question, 'z')).toBe(question);
+  });
+});
+
 describe('getAvailableTitle', () => {
   it('numbers a title that is already used, ignoring case', () => {
     expect(getAvailableTitle('Biology Reviewer', [])).toBe('Biology Reviewer');
@@ -308,6 +337,21 @@ describe('parseChatMarkdown', () => {
 });
 
 describe('source text', () => {
+  it('keeps test questions together with their choices', () => {
+    const items = Array.from(
+      { length: 60 },
+      (_, index) =>
+        `${index + 1}. This is question ${index + 1} of the paper, long enough to wrap?\nA. First\nB. Second\nC. Third\nD. Last ${index + 1}`
+    );
+    const excerpts = sampleText(items.join('\n'), 3500).split('\n[...]\n');
+
+    expect(excerpts.length).toBeGreaterThan(1);
+    for (const excerpt of excerpts) {
+      expect(excerpt).toMatch(/^\d+\. This is question/);
+      expect(excerpt).toMatch(/D\. Last \d+$/);
+    }
+  });
+
   const pages = Array.from({ length: 40 }, (_, index) => `Page${index + 1} ${'word '.repeat(500)}`);
   const long = pages.join('\n');
 
@@ -318,7 +362,7 @@ describe('source text', () => {
     expect(sample.length).toBeLessThanOrEqual(9000);
     expect(sample.startsWith('Page1 ')).toBe(true);
     expect(sample.endsWith(long.trim().slice(-50))).toBe(true);
-    expect(sample.split('[...]')).toHaveLength(9);
+    expect(sample.split('[...]')).toHaveLength(6);
   });
 
   it('never lets a long source push out a short one', () => {

@@ -719,7 +719,7 @@ export function AIChatPage({
       );
       const estimatedItems = questionCounts.reduce((total, item) => total + item.count, 0);
       const materialIds = draft.sourceMaterialId ? [draft.sourceMaterialId] : [];
-      const generatedQuestions = await generateReviewerQuestionsWithAi({
+      const { questions: generatedQuestions } = await generateReviewerQuestionsWithAi({
         title,
         subject,
         category: draft.libraryName ?? draft.topic,

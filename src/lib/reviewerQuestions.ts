@@ -15,6 +15,23 @@ export function isMultipleChoice(question: ReviewerQuestion) {
   return question.options.length >= 2 && question.options.some((option) => option.isCorrect);
 }
 
+/** Marks another choice as the right one, for when the student spots a wrong answer. */
+export function setCorrectOption(question: ReviewerQuestion, optionId: string): ReviewerQuestion {
+  const correct = question.options.find((option) => option.id === optionId);
+
+  if (!correct || correct.isCorrect) {
+    return question;
+  }
+
+  return {
+    ...question,
+    options: question.options.map((option) => ({ ...option, isCorrect: option.id === optionId })),
+    answer: correct.label,
+    // It explained the old answer, so it would now mislead.
+    explanation: '',
+  };
+}
+
 /** Adds a number when the title is taken, because reviewer titles must be unique. */
 export function getAvailableTitle(title: string, takenTitles: string[]) {
   const taken = new Set(takenTitles.map((item) => item.trim().toLowerCase()));
