@@ -22,8 +22,20 @@ Restart Expo with `npx expo start -c` after changing `.env`.
 
 ### Development build
 
-Reading text from photos uses ML Kit, which Expo Go does not include. Use a development build for
-that feature: `npx expo run:android`. Everything else works in Expo Go.
+Reading text from photos (ML Kit) and Google sign-in use native code, which Expo Go does not
+include. Use a development build: `npx expo run:android`.
+
+### Release APK
+
+Release builds are signed with your own key when the `TALINOQ_` settings in `.env` are filled in.
+Without them, the public debug key is used, which is only for testing. After changing the signing
+plugin, run `npx expo prebuild --platform android --clean`.
+
+Keep a backup of the key and its password outside this computer. Without them, installed copies of
+the app can no longer be updated.
+
+Google sign-in works only when the SHA-1 of the signing key is added to the Android app in
+Firebase console > Project settings, and Google is enabled under Authentication > Sign-in method.
 
 ## AI proxy
 
