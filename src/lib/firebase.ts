@@ -31,14 +31,15 @@ const projectId = 'talinoq-051726';
 const messagingSenderId = '441985791475';
 const androidAppId = '1:441985791475:android:6c52ce51a209cacd5fce86';
 
+// Blank lines copied from the example env file arrive as empty strings, so fall back on those too.
 const firebaseConfig = {
-  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? '',
-  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? `${projectId}.firebaseapp.com`,
+  apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || '',
+  authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || `${projectId}.firebaseapp.com`,
   projectId,
   storageBucket:
-    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET ?? `${projectId}.firebasestorage.app`,
-  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID ?? messagingSenderId,
-  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID ?? androidAppId,
+    process.env.EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET || `${projectId}.firebasestorage.app`,
+  messagingSenderId: process.env.EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || messagingSenderId,
+  appId: process.env.EXPO_PUBLIC_FIREBASE_APP_ID || androidAppId,
 };
 
 export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey);

@@ -13,7 +13,8 @@ export type CloudinaryUploadResult = {
 
 const fallbackCloudName = 'dqqcdkx83';
 const cloudName = process.env.EXPO_PUBLIC_CLOUDINARY_CLOUD_NAME?.trim() || fallbackCloudName;
-const uploadPreset = process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET?.trim() || 'talinoq_unsigned';
+const uploadPreset =
+  process.env.EXPO_PUBLIC_CLOUDINARY_UPLOAD_PRESET?.trim() || 'TalinoQ_Unsigned_upload_preset';
 
 function readString(value: unknown) {
   return typeof value === 'string' ? value : '';
