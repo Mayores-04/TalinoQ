@@ -10,6 +10,7 @@ import { buildStudyAnalytics, isStudied, type StudyAnalytics } from '@/lib/study
 type HomeDashboardProps = {
   userName?: string;
   onCreateReviewer?: () => void;
+  onCreateFinalExamReviewer?: () => void;
   onOpenReviewer?: (reviewerId: string) => void;
   onOpenReviewers?: () => void;
   onOpenProgress?: () => void;
@@ -20,6 +21,7 @@ type HomeDashboardProps = {
 export function HomeDashboard({
   userName = 'Scholar',
   onCreateReviewer,
+  onCreateFinalExamReviewer,
   onOpenReviewer,
   onOpenReviewers,
   onOpenProgress,
@@ -82,17 +84,19 @@ export function HomeDashboard({
           <View style={styles.quickActions}>
             <TouchableOpacity
               style={styles.quickPrimary}
+              accessibilityRole="button"
               activeOpacity={0.85}
-              onPress={onCreateReviewer}>
-              <Target size={13} color="#064e4a" />
+              onPress={onCreateFinalExamReviewer}>
+              <Target size={18} color="#064e4a" />
               <Text style={styles.quickPrimaryText}>Create final exam reviewer</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.quickSecondary}
+              accessibilityRole="button"
               activeOpacity={0.85}
               onPress={onOpenWeakTopics}>
-              <Layers3 size={13} color="#334155" />
+              <Layers3 size={18} color="#334155" />
               <Text style={styles.quickSecondaryText}>Review weak topics</Text>
             </TouchableOpacity>
           </View>
@@ -403,38 +407,42 @@ const styles = StyleSheet.create({
   quickPrimary: {
     alignItems: 'center',
     backgroundColor: '#63f285',
-    borderRadius: 12,
+    borderRadius: 16,
     flex: 1,
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
     justifyContent: 'center',
-    minHeight: 52,
-    paddingHorizontal: 10,
+    minHeight: 60,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   quickPrimaryText: {
     color: '#064e4a',
-    fontSize: 11,
+    flexShrink: 1,
+    fontSize: 13,
     fontWeight: '800',
-    textAlign: 'center',
+    lineHeight: 17,
   },
   quickSecondary: {
     alignItems: 'center',
     backgroundColor: '#eef2ff',
     borderColor: '#d7dce7',
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     flex: 1,
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
     justifyContent: 'center',
-    minHeight: 52,
-    paddingHorizontal: 10,
+    minHeight: 60,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   quickSecondaryText: {
     color: '#334155',
-    fontSize: 11,
+    flexShrink: 1,
+    fontSize: 13,
     fontWeight: '800',
-    textAlign: 'center',
+    lineHeight: 17,
   },
   heroCard: {
     backgroundColor: '#00483f',
