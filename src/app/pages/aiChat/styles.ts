@@ -241,6 +241,9 @@ export const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
+  mentorTextBold: {
+    fontWeight: '800',
+  },
   mentorMeta: {
     color: '#94a3b8',
     fontSize: 10,

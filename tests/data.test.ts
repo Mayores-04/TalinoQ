@@ -4,6 +4,7 @@ import { getBackRoute, resolveNextRoute } from '@/app/controllers/authFlowContro
 import { isSimilarAnswer } from '@/lib/answerMatching';
 import { buildAppNotifications } from '@/lib/appNotifications';
 import { getAuthErrorMessage } from '@/lib/authErrors';
+import { parseChatMarkdown } from '@/lib/chatMarkdown';
 import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import {
   getAvailableTitle,
@@ -258,5 +259,27 @@ describe('getBackRoute', () => {
     expect(getBackRoute('create-reviewer')).toBe('home');
     expect(getBackRoute('home')).toBeNull();
     expect(getBackRoute('login')).toBeNull();
+  });
+});
+
+describe('parseChatMarkdown', () => {
+  const plain = (message: string) =>
+    parseChatMarkdown(message)
+      .map((segment) => segment.text)
+      .join('');
+
+  it('formats bold text, headings, bullets and code', () => {
+    expect(parseChatMarkdown('## Cells\n- **Nucleus**: stores `DNA`')).toEqual([
+      { text: 'Cells', bold: true },
+      { text: '\n\u2022 ', bold: false },
+      { text: 'Nucleus', bold: true },
+      { text: ': stores DNA', bold: false },
+    ]);
+  });
+
+  it('leaves math, code names and unfinished marks alone', () => {
+    for (const message of ['2 * 3 * 4 = 24', 'x**2 + y', 'snake_case_name', '-5 + 3', '#1 tip']) {
+      expect(plain(message)).toBe(message);
+    }
   });
 });
