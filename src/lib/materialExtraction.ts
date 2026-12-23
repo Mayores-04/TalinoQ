@@ -61,7 +61,8 @@ export function getFileMaterialKind(sourceType: MaterialSourceType): FileMateria
 }
 
 export async function extractPickedMaterialText(
-  file: PickedMaterialFile
+  file: PickedMaterialFile,
+  onProgress?: (message: string) => void
 ): Promise<MaterialExtractionResult> {
   const sourceType = validatePickedMaterial(file);
 
@@ -78,7 +79,7 @@ export async function extractPickedMaterialText(
   }
 
   if (sourceType === 'pdf') {
-    const extraction = await extractPdfText(file.uri);
+    const extraction = await extractPdfText(file.uri, onProgress);
 
     return {
       extractedText: extraction.text,

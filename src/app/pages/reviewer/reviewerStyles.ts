@@ -35,12 +35,29 @@ export const styles = StyleSheet.create({
   flowTitle: { color: '#004f4c', fontSize: 16, fontWeight: '900' },
   flowSubtitle: { color: '#64748b', fontSize: 11, fontWeight: '700', marginTop: 2 },
   flowHeaderSpacer: { width: 42 },
+  flowSteps: {
+    backgroundColor: APP_PAGE_BACKGROUND,
+    borderBottomColor: '#e2e8f0',
+    borderBottomWidth: 1,
+  },
+  flowHeaderWithSteps: { borderBottomWidth: 0, paddingBottom: 10 },
+  flowStepsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingBottom: 12,
+    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
+  },
+  flowStep: { flex: 1, gap: 6 },
+  flowStepBar: { backgroundColor: '#dbe6ee', borderRadius: 999, height: 5 },
+  flowStepBarActive: { backgroundColor: '#0f766e' },
+  flowStepLabel: { color: '#64748b', fontSize: 11, fontWeight: '700' },
+  flowStepLabelActive: { color: '#004f4c', fontWeight: '900' },
 
   // segmented control (used by reviewerCommon.Segmented)
   segmented: {
     backgroundColor: '#f0f3fb',
     borderColor: '#c8d0df',
-    borderRadius: 6,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     marginTop: 10,
@@ -48,12 +65,12 @@ export const styles = StyleSheet.create({
   },
   segment: {
     alignItems: 'center',
-    borderRadius: 5,
+    borderRadius: 10,
     flex: 1,
     paddingVertical: 10,
   },
   segmentActive: { backgroundColor: '#004f4c' },
-  segmentText: { color: '#475569', fontSize: 11, fontWeight: '800' },
+  segmentText: { color: '#475569', fontSize: 13, fontWeight: '800' },
   segmentTextActive: { color: '#ffffff' },
 
   setupContent: {
@@ -61,17 +78,16 @@ export const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: APP_FLOW_BOTTOM_PADDING,
   },
-  setupTitle: { color: '#172033', fontSize: 17, fontWeight: '800' },
-  setupCopy: { color: '#475569', fontSize: 12, lineHeight: 17, marginTop: 6 },
+  setupTitle: { color: '#172033', fontSize: 20, fontWeight: '800' },
+  setupCopy: { color: '#475569', fontSize: 14, lineHeight: 20, marginTop: 6 },
 
-  sectionTitleRow: { alignItems: 'center', flexDirection: 'row', gap: 8, marginTop: 22 },
   sectionTitle: { color: '#173635', fontSize: 13, fontWeight: '900' },
 
-  fieldLabel: { color: '#172033', fontSize: 11, fontWeight: '800', marginBottom: 7, marginTop: 14 },
+  fieldLabel: { color: '#172033', fontSize: 13, fontWeight: '800', marginBottom: 9, marginTop: 22 },
   input: {
     backgroundColor: APP_SURFACE,
     borderColor: '#cbd5e1',
-    borderRadius: 6,
+    borderRadius: 12,
     borderWidth: 1,
     color: '#172033',
     fontSize: 13,
@@ -83,7 +99,7 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
     backgroundColor: APP_SURFACE,
     borderColor: '#cbd5e1',
-    borderRadius: 6,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 8,
@@ -91,27 +107,20 @@ export const styles = StyleSheet.create({
   },
   searchInput: { color: '#172033', flex: 1, fontSize: 13, height: 44 },
 
-  suggestionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 9 },
+  suggestionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 9 },
   suggestionChip: {
     backgroundColor: '#eef5fa',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
-  suggestionChipActive: { backgroundColor: '#d9fbf7' },
-  suggestionText: { color: '#64748b', fontSize: 10, fontWeight: '800' },
-  suggestionTextActive: { color: '#004f4c' },
+  suggestionChipActive: { backgroundColor: '#004f4c' },
+  suggestionText: { color: '#475569', fontSize: 12, fontWeight: '800' },
+  suggestionTextActive: { color: '#ffffff' },
 
   tag: { backgroundColor: '#d9fbf7', borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7 },
   tagText: { color: '#008c84', fontSize: 10, fontWeight: '800' },
   tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 11 },
-  addTag: {
-    backgroundColor: '#f1f5f9',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-  },
-  addTagText: { color: '#94a3b8', fontSize: 10, fontWeight: '800' },
 
   exportToggle: {
     alignItems: 'center',
@@ -126,13 +135,13 @@ export const styles = StyleSheet.create({
   categoryChip: {
     backgroundColor: APP_SURFACE,
     borderColor: '#cbd5e1',
-    borderRadius: 6,
+    borderRadius: 12,
     borderWidth: 1,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
   categoryChipActive: { backgroundColor: '#004f4c', borderColor: '#004f4c' },
-  categoryText: { color: '#475569', fontSize: 11, fontWeight: '800' },
+  categoryText: { color: '#475569', fontSize: 12, fontWeight: '800' },
   categoryTextActive: { color: '#ffffff' },
 
   // Question config list
@@ -221,7 +230,7 @@ export const styles = StyleSheet.create({
   primaryButton: {
     alignItems: 'center',
     backgroundColor: '#007a48',
-    borderRadius: 8,
+    borderRadius: 14,
     flexDirection: 'row',
     gap: 8,
     justifyContent: 'center',
@@ -231,27 +240,17 @@ export const styles = StyleSheet.create({
   disabledButton: {
     opacity: 0.62,
   },
-  primaryButtonText: { color: '#ffffff', fontSize: 12, fontWeight: '900' },
+  primaryButtonText: { color: '#ffffff', fontSize: 14, fontWeight: '900' },
   secondaryButton: {
     alignItems: 'center',
     borderColor: '#004f4c',
-    borderRadius: 8,
+    borderRadius: 14,
     borderWidth: 1,
     marginTop: 11,
     paddingVertical: 14,
   },
-  secondaryButtonText: { color: '#004f4c', fontSize: 12, fontWeight: '900' },
+  secondaryButtonText: { color: '#004f4c', fontSize: 14, fontWeight: '900' },
 
-  materialsHero: {
-    backgroundColor: '#ffffff',
-    borderColor: '#dbe3f0',
-    borderRadius: 14,
-    borderWidth: 1,
-    marginTop: 14,
-    padding: 16,
-  },
-  materialsHeroTitle: { color: '#172033', fontSize: 16, fontWeight: '900' },
-  materialsHeroCopy: { color: '#475569', fontSize: 12, lineHeight: 17, marginTop: 6 },
   materialsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 },
   materialsActionCard: {
     backgroundColor: '#ffffff',
@@ -277,7 +276,7 @@ export const styles = StyleSheet.create({
   materialsActionIconAccent: { backgroundColor: 'rgba(255,255,255,0.12)' },
   materialsActionTitle: { color: '#172033', fontSize: 13, fontWeight: '900', marginTop: 12 },
   materialsActionTitleAccent: { color: '#ffffff' },
-  materialsActionCopy: { color: '#64748b', fontSize: 11, lineHeight: 16, marginTop: 4 },
+  materialsActionCopy: { color: '#64748b', fontSize: 12, lineHeight: 16, marginTop: 4 },
   materialsActionCopyAccent: { color: '#d9fbf7' },
 
   linkCard: {
@@ -384,8 +383,8 @@ export const styles = StyleSheet.create({
     width: 58,
   },
   materialsPreviewBody: { flex: 1 },
-  materialsPreviewTitle: { color: '#172033', fontSize: 12, fontWeight: '900' },
-  materialsPreviewMeta: { color: '#64748b', fontSize: 10, lineHeight: 14, marginTop: 2 },
+  materialsPreviewTitle: { color: '#172033', fontSize: 13, fontWeight: '900' },
+  materialsPreviewMeta: { color: '#64748b', fontSize: 12, lineHeight: 16, marginTop: 2 },
   materialsPreviewStatus: {
     alignSelf: 'flex-start',
     backgroundColor: '#eef5fa',
@@ -396,7 +395,7 @@ export const styles = StyleSheet.create({
   materialsPreviewStatusSaved: { backgroundColor: '#d9fbf7' },
   materialsPreviewStatusUploading: { backgroundColor: '#fef3c7' },
   materialsPreviewStatusFailed: { backgroundColor: '#fee2e2' },
-  materialsPreviewStatusText: { color: '#004f4c', fontSize: 9, fontWeight: '800' },
+  materialsPreviewStatusText: { color: '#004f4c', fontSize: 11, fontWeight: '800' },
   materialsPreviewStatusTextFailed: { color: '#b91c1c' },
 
   // Extraction screen small bits

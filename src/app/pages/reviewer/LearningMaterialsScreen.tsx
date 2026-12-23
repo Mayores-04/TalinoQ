@@ -14,7 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import {
-  ArrowLeft,
+  ArrowRight,
   Camera,
   FileUp,
   Image as ImageIcon,
@@ -49,6 +49,7 @@ export default function LearningMaterialsScreen({
   onBack,
   onMaterialRemoved,
   onMaterialSaved,
+  onNext,
   selectedIds,
 }: {
   libraryId?: string | null;
@@ -56,8 +57,10 @@ export default function LearningMaterialsScreen({
   onBack: () => void;
   onMaterialRemoved?: (materialId: string) => void;
   onMaterialSaved?: (materialId: string) => void;
+  onNext: () => void;
   selectedIds: string[];
 }) {
+  const [linkOpen, setLinkOpen] = useState(false);
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -130,12 +133,10 @@ export default function LearningMaterialsScreen({
     pushMaterial({ id, kind, title, subtitle, status: 'Uploading', uri });
     setBusy(true);
     try {
-      const extraction = await extractPickedMaterialText({
-        uri,
-        name: fileName,
-        mimeType: contentType,
-        size: fileSize,
-      });
+      const extraction = await extractPickedMaterialText(
+        { uri, name: fileName, mimeType: contentType, size: fileSize },
+        (message) => updateMaterial(id, { subtitle: message })
+      );
       updateMaterial(id, {
         status: extraction.extractedText ? 'Processing' : 'Uploading',
         subtitle: 'Reading material',
@@ -284,6 +285,7 @@ export default function LearningMaterialsScreen({
       showAlert('Link saved', 'Your learning material link was added to the library.');
       setLinkTitle('');
       setLinkUrl('');
+      setLinkOpen(false);
     } catch (error) {
       showAlert('Link save failed', getErrorMessage(error));
     } finally {
@@ -295,22 +297,16 @@ export default function LearningMaterialsScreen({
     <SafeAreaView edges={['top']} style={styles.safeArea}>
       <FlowHeader
         title="Learning Materials"
-        subtitle="Add docs, photos, or links"
+        subtitle="Add what you want to study"
+        step={2}
         onBack={onBack}
       />
 
       <ScrollView contentContainerStyle={styles.setupContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.setupTitle}>Add learning materials</Text>
+        <Text style={styles.setupTitle}>Add your notes and files</Text>
         <Text style={styles.setupCopy}>
-          Bring in PDFs, screenshots, camera scans, or links to articles and notes.
+          TalinoQ writes questions from the text it reads here. You can add more than one.
         </Text>
-
-        <View style={styles.materialsHero}>
-          <Text style={styles.materialsHeroTitle}>Choose how you want to add content</Text>
-          <Text style={styles.materialsHeroCopy}>
-            You can mix file uploads and link sources in the same reviewer flow.
-          </Text>
-        </View>
 
         <View style={styles.materialsGrid}>
           <TouchableOpacity
@@ -322,9 +318,7 @@ export default function LearningMaterialsScreen({
               <FileUp size={18} color="#004f4c" />
             </View>
             <Text style={styles.materialsActionTitle}>Upload Document</Text>
-            <Text style={styles.materialsActionCopy}>
-              Pick a PDF, DOCX, or TXT file from your device.
-            </Text>
+            <Text style={styles.materialsActionCopy}>PDF, DOCX or TXT, up to 10 MB.</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -339,7 +333,7 @@ export default function LearningMaterialsScreen({
               Use Camera
             </Text>
             <Text style={[styles.materialsActionCopy, styles.materialsActionCopyAccent]}>
-              Capture a page or board note directly with your camera.
+              Take a photo of a page or the board.
             </Text>
           </TouchableOpacity>
 
@@ -353,62 +347,69 @@ export default function LearningMaterialsScreen({
             </View>
             <Text style={styles.materialsActionTitle}>Upload Image</Text>
             <Text style={styles.materialsActionCopy}>
-              Attach screenshots, photos, and scan-like images.
+              Pick a photo or screenshot of your notes.
             </Text>
           </TouchableOpacity>
 
-          <View style={[styles.materialsActionCard, { justifyContent: 'space-between' }]}>
-            <View>
-              <View style={styles.materialsActionIcon}>
-                <Link2 size={18} color="#004f4c" />
-              </View>
-              <Text style={styles.materialsActionTitle}>Send Link</Text>
-              <Text style={styles.materialsActionCopy}>
-                Keep a link for reference. TalinoQ cannot read web pages yet.
-              </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ expanded: linkOpen }}
+            activeOpacity={0.88}
+            disabled={busy}
+            onPress={() => setLinkOpen((current) => !current)}
+            style={styles.materialsActionCard}>
+            <View style={styles.materialsActionIcon}>
+              <Link2 size={18} color="#004f4c" />
+            </View>
+            <Text style={styles.materialsActionTitle}>Save Link</Text>
+            <Text style={styles.materialsActionCopy}>
+              For reference only. TalinoQ cannot read web pages yet.
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {linkOpen ? (
+          <View style={styles.linkCard}>
+            <Text style={styles.sectionTitle}>Link Details</Text>
+            <TextInput
+              value={linkTitle}
+              onChangeText={setLinkTitle}
+              placeholder="Link title or label"
+              placeholderTextColor="#94a3b8"
+              style={[styles.input, { marginTop: 12 }]}
+            />
+            <TextInput
+              autoCapitalize="none"
+              keyboardType="url"
+              value={linkUrl}
+              onChangeText={setLinkUrl}
+              placeholder="Paste URL here"
+              placeholderTextColor="#94a3b8"
+              style={[styles.input, { marginTop: 10 }]}
+            />
+
+            <View style={styles.linkActionsRow}>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                disabled={busy}
+                onPress={saveLink}
+                style={[styles.linkButton, { flex: 1 }]}>
+                <Sparkles size={15} color="#ffffff" />
+                <Text style={styles.linkButtonText}>Save Link</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => {
+                  setLinkTitle('');
+                  setLinkUrl('');
+                  setLinkOpen(false);
+                }}
+                style={[styles.linkButton, styles.linkButtonSecondary]}>
+                <Text style={styles.linkButtonTextSecondary}>Cancel</Text>
+              </TouchableOpacity>
             </View>
           </View>
-        </View>
-
-        <View style={styles.linkCard}>
-          <Text style={styles.sectionTitle}>Link Details</Text>
-          <TextInput
-            value={linkTitle}
-            onChangeText={setLinkTitle}
-            placeholder="Link title or label"
-            placeholderTextColor="#94a3b8"
-            style={[styles.input, { marginTop: 12 }]}
-          />
-          <TextInput
-            autoCapitalize="none"
-            keyboardType="url"
-            value={linkUrl}
-            onChangeText={setLinkUrl}
-            placeholder="Paste URL here"
-            placeholderTextColor="#94a3b8"
-            style={[styles.input, { marginTop: 10 }]}
-          />
-
-          <View style={styles.linkActionsRow}>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={busy}
-              onPress={saveLink}
-              style={[styles.linkButton, { flex: 1 }]}>
-              <Sparkles size={15} color="#ffffff" />
-              <Text style={styles.linkButtonText}>Save Link</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={() => {
-                setLinkTitle('');
-                setLinkUrl('');
-              }}
-              style={[styles.linkButton, styles.linkButtonSecondary]}>
-              <Text style={styles.linkButtonTextSecondary}>Clear</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        ) : null}
 
         <View style={styles.materialsPreviewCard}>
           <View style={styles.materialsPreviewHeader}>
@@ -419,7 +420,8 @@ export default function LearningMaterialsScreen({
           {materials.length === 0 ? (
             <View style={styles.materialsPreviewEmpty}>
               <Text style={styles.materialsPreviewEmptyText}>
-                No materials yet. Upload a file, take a photo, or save a link above.
+                No materials yet. Upload a file or take a photo above. You can also continue without
+                one, and TalinoQ will use your subject.
               </Text>
             </View>
           ) : (
@@ -452,9 +454,19 @@ export default function LearningMaterialsScreen({
           </View>
         ) : null}
 
-        <TouchableOpacity activeOpacity={0.86} onPress={onBack} style={styles.primaryButton}>
-          <ArrowLeft size={16} color="#ffffff" />
-          <Text style={styles.primaryButtonText}>Back to Reviewer Setup</Text>
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
+          activeOpacity={0.86}
+          disabled={busy}
+          onPress={onNext}
+          style={[styles.primaryButton, busy && styles.disabledButton]}>
+          <Text style={styles.primaryButtonText}>
+            {selectedIds.length > 0 || busy
+              ? 'Next: Choose Questions'
+              : 'Continue Without Materials'}
+          </Text>
+          <ArrowRight size={16} color="#ffffff" />
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

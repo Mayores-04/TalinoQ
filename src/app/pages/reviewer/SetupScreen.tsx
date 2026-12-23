@@ -1,152 +1,106 @@
 import React from 'react';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Info, Search, FileCheck2, Bot, Settings2, Sparkles } from 'lucide-react-native';
-import { FlowHeader, Field, SectionTitle, Segmented, Stepper, SummaryRow } from './reviewerCommon';
+import { ArrowRight, Search } from 'lucide-react-native';
+import { FlowHeader } from './reviewerCommon';
 import { styles } from './reviewerStyles';
-import { MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
 import { type LibraryRecord } from '@/lib/libraries';
 
 type SetupScreenProps = {
-  category: string;
   categories: string[];
-  difficulty: 'Easy' | 'Medium' | 'Hard';
-  estimatedItems: number;
+  category: string;
   libraries: LibraryRecord[];
-  guidanceText: string;
-  selectedLibraryId: string | null;
-  questions: {
-    id: string;
-    title: string;
-    subtitle: string;
-    count: number;
-  }[];
+  selectedLibrary: LibraryRecord | null;
   subject: string;
   subjects: string[];
+  suggestedTitle: string;
   title: string;
-  onCategoryChange: (category: string) => void;
-  onDifficultyChange: (difficulty: 'Easy' | 'Medium' | 'Hard') => void;
-  onLibraryChange: (library: LibraryRecord | null) => void;
-  onGenerate: () => void;
   onBack: () => void;
-  onQuestionCountChange: (id: string, delta: number) => void;
+  onCategoryChange: (category: string) => void;
+  onLibraryChange: (library: LibraryRecord | null) => void;
+  onNext: () => void;
   onSubjectChange: (subject: string) => void;
   onTitleChange: (title: string) => void;
-  onAddDocument: () => void;
-  onApplyRecommendedMix: () => void;
-  attachedCount: number;
 };
 
+/** Step 1: what the reviewer is about and what it is for. */
 export default function SetupScreen({
-  category,
   categories,
-  difficulty,
-  estimatedItems,
+  category,
   libraries,
-  guidanceText,
-  selectedLibraryId,
-  questions,
+  selectedLibrary,
   subject,
   subjects,
+  suggestedTitle,
   title,
-  onCategoryChange,
-  onDifficultyChange,
-  onLibraryChange,
-  onGenerate,
   onBack,
-  onQuestionCountChange,
+  onCategoryChange,
+  onLibraryChange,
+  onNext,
   onSubjectChange,
   onTitleChange,
-  onAddDocument,
-  onApplyRecommendedMix,
-  attachedCount,
 }: SetupScreenProps) {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <FlowHeader title="Reviewer Setup" subtitle="Configure AI reviewer" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.setupContent} showsVerticalScrollIndicator={false}>
-        <Text style={styles.setupTitle}>Reviewer Setup</Text>
+      <FlowHeader title="New Reviewer" subtitle="Choose your subject" step={1} onBack={onBack} />
+      <ScrollView
+        contentContainerStyle={styles.setupContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}>
+        <Text style={styles.setupTitle}>What are you reviewing?</Text>
         <Text style={styles.setupCopy}>
-          Configure your AI-powered study material to focus on what matters.
+          Your subject guides the questions. The library keeps this reviewer and its files together.
         </Text>
 
-        <SectionTitle icon={<Info size={16} color="#004f4c" />} title="General Information" />
-        <Field label="Reviewer Title" value={title} onChangeText={onTitleChange} />
-
-        <Text style={styles.fieldLabel}>Library / Subject Folder</Text>
+        <Text style={styles.fieldLabel}>Library</Text>
         <View style={styles.suggestionRow}>
-          <TouchableOpacity
-            activeOpacity={0.78}
-            onPress={() => onLibraryChange(null)}
-            style={[styles.suggestionChip, !selectedLibraryId && styles.suggestionChipActive]}>
-            <Text
-              style={[styles.suggestionText, !selectedLibraryId && styles.suggestionTextActive]}>
-              No Library
-            </Text>
-          </TouchableOpacity>
           {libraries.map((library) => (
-            <TouchableOpacity
+            <SuggestionChip
               key={library.id}
-              activeOpacity={0.78}
+              active={selectedLibrary?.id === library.id}
+              label={library.name}
               onPress={() => onLibraryChange(library)}
-              style={[
-                styles.suggestionChip,
-                selectedLibraryId === library.id && styles.suggestionChipActive,
-              ]}>
-              <Text
-                style={[
-                  styles.suggestionText,
-                  selectedLibraryId === library.id && styles.suggestionTextActive,
-                ]}>
-                {library.name}
-              </Text>
-            </TouchableOpacity>
+            />
           ))}
+          <SuggestionChip
+            active={!selectedLibrary}
+            label="No library"
+            onPress={() => onLibraryChange(null)}
+          />
         </View>
 
         <Text style={styles.fieldLabel}>Subject</Text>
         <View style={styles.searchField}>
           <Search size={16} color="#64748b" />
           <TextInput
+            accessibilityLabel="Subject"
             value={subject}
             onChangeText={onSubjectChange}
-            placeholder="Type or pick a subject"
+            placeholder={selectedLibrary?.name ?? 'Type or pick a subject'}
             placeholderTextColor="#94a3b8"
             style={styles.searchInput}
           />
         </View>
-        <View style={styles.suggestionRow}>
-          {subjects.map((item) => (
-            <TouchableOpacity
-              key={item}
-              activeOpacity={0.78}
-              onPress={() => onSubjectChange(item)}
-              style={[styles.suggestionChip, subject === item && styles.suggestionChipActive]}>
-              <Text
-                style={[styles.suggestionText, subject === item && styles.suggestionTextActive]}>
-                {item}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        {subjects.length > 0 ? (
+          <View style={styles.suggestionRow}>
+            {subjects.map((item) => (
+              <SuggestionChip
+                key={item}
+                active={subject === item}
+                label={item}
+                onPress={() => onSubjectChange(item)}
+              />
+            ))}
+          </View>
+        ) : null}
 
-        <TouchableOpacity
-          activeOpacity={0.86}
-          onPress={onAddDocument}
-          style={[styles.primaryButton, { marginTop: 12 }]}>
-          <FileCheck2 size={16} color="#ffffff" />
-          <Text style={styles.primaryButtonText}>
-            {attachedCount > 0
-              ? `Learning Materials (${attachedCount} attached)`
-              : 'Add Learning Materials'}
-          </Text>
-        </TouchableOpacity>
-
-        <Text style={styles.fieldLabel}>Folder / Category</Text>
+        <Text style={styles.fieldLabel}>What is it for?</Text>
         <View style={styles.categoryGrid}>
           {categories.map((item) => (
             <TouchableOpacity
               key={item}
+              accessibilityRole="button"
+              accessibilityState={{ selected: category === item }}
               activeOpacity={0.8}
               onPress={() => onCategoryChange(item)}
               style={[styles.categoryChip, category === item && styles.categoryChipActive]}>
@@ -157,65 +111,46 @@ export default function SetupScreen({
           ))}
         </View>
 
-        <SectionTitle icon={<Bot size={16} color="#004f4c" />} title="Cognitive Depth" />
-        <Segmented
-          options={['Easy', 'Medium', 'Hard']}
-          value={difficulty}
-          onChange={(v: string) => onDifficultyChange(v as 'Easy' | 'Medium' | 'Hard')}
+        <Text style={styles.fieldLabel}>Title (optional)</Text>
+        <TextInput
+          accessibilityLabel="Reviewer title"
+          value={title}
+          onChangeText={onTitleChange}
+          placeholder={suggestedTitle}
+          placeholderTextColor="#94a3b8"
+          style={styles.input}
         />
-
-        <SectionTitle
-          icon={<Settings2 size={16} color="#004f4c" />}
-          title="Question Configuration"
-        />
-        <View style={styles.configList}>
-          {questions.map((item) => (
-            <View key={item.id} style={styles.configRow}>
-              <View style={styles.configText}>
-                <Text style={styles.configTitle}>{item.title}</Text>
-                <Text style={styles.configSubtitle}>{item.subtitle}</Text>
-              </View>
-              <Stepper
-                value={item.count}
-                onMinus={() => onQuestionCountChange(item.id, -5)}
-                onPlus={() => onQuestionCountChange(item.id, 5)}
-              />
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.guidanceCard}>
-          <View style={styles.guidanceHeader}>
-            <Bot size={17} color="#dffcf9" />
-            <Text style={styles.guidanceTitle}>AI Guidance</Text>
-          </View>
-          <Text style={styles.guidanceText}>{guidanceText}</Text>
-          <TouchableOpacity
-            activeOpacity={0.82}
-            onPress={onApplyRecommendedMix}
-            style={styles.guidanceButton}>
-            <Text style={styles.guidanceButtonText}>Apply Recommended Mix</Text>
-          </TouchableOpacity>
-        </View>
-
-        <Text style={styles.compositionLabel}>Reviewer Composition</Text>
-        <View style={styles.compositionCard}>
-          <SummaryRow
-            label="Total Items"
-            value={`${estimatedItems} of ${MAX_REVIEWER_ITEMS} max`}
-          />
-          <SummaryRow label="Difficulty Level" value={difficulty} />
-        </View>
 
         <TouchableOpacity
+          accessibilityRole="button"
           activeOpacity={0.86}
-          disabled={estimatedItems === 0}
-          onPress={onGenerate}
-          style={[styles.primaryButton, estimatedItems === 0 && styles.disabledButton]}>
-          <Sparkles size={16} color="#ffffff" />
-          <Text style={styles.primaryButtonText}>Generate Reviewer</Text>
+          onPress={onNext}
+          style={styles.primaryButton}>
+          <Text style={styles.primaryButtonText}>Next: Add Materials</Text>
+          <ArrowRight size={16} color="#ffffff" />
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function SuggestionChip({
+  active,
+  label,
+  onPress,
+}: {
+  active: boolean;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      activeOpacity={0.78}
+      onPress={onPress}
+      style={[styles.suggestionChip, active && styles.suggestionChipActive]}>
+      <Text style={[styles.suggestionText, active && styles.suggestionTextActive]}>{label}</Text>
+    </TouchableOpacity>
   );
 }

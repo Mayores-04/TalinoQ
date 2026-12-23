@@ -11,7 +11,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ArrowDownToLine,
-  ArrowLeft,
   BookOpen,
   Bot,
   Check,
@@ -24,10 +23,17 @@ import {
 } from 'lucide-react-native';
 import SetupScreen from './reviewer/SetupScreen';
 import ExtractionScreen from './reviewer/ExtractionScreen';
+import { FlowHeader } from './reviewer/reviewerCommon';
+import QuestionMixScreen from './reviewer/QuestionMixScreen';
 import LearningMaterialsScreen from './reviewer/LearningMaterialsScreen';
-import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { exportReviewerFile } from '@/lib/reviewerExport';
-import { getAvailableTitle, getCorrectAnswer, MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
+import {
+  getAvailableTitle,
+  getCorrectAnswer,
+  isMultipleChoice,
+  MAX_REVIEWER_ITEMS,
+  setCorrectOption,
+} from '@/lib/reviewerQuestions';
 import { showAlert } from '@/lib/dialogs';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { subscribeToLibraries, type LibraryRecord } from '@/lib/libraries';
@@ -43,7 +49,11 @@ import {
   type ReviewerRecord,
   type ReviewerStatus,
 } from '@/lib/reviewers';
-import { generateReviewerQuestionsWithAi, MAX_SOURCE_LENGTH } from '@/lib/reviewerAi';
+import {
+  generateReviewerQuestionsWithAi,
+  MAX_SOURCE_LENGTH,
+  type GeneratedReviewer,
+} from '@/lib/reviewerAi';
 import { combineSources } from '@/lib/sourceText';
 import { ReviewerStudyPage, type ReviewerStudyMode } from '@/app/pages/reviewer/ReviewerStudyPage';
 import {
@@ -58,7 +68,11 @@ import {
   APP_PAGE_HORIZONTAL_PADDING,
 } from '@/styles/appTheme';
 
+export type CreateReviewerPreset = { category?: string; libraryId?: string };
+
 type CreateReviewerFlowProps = {
+  /** Choices already made on the screen that opened this one. */
+  preset?: CreateReviewerPreset;
   onBack: () => void;
   onOpenHome: () => void;
   onOpenReviewers: () => void;
@@ -66,7 +80,7 @@ type CreateReviewerFlowProps = {
   onOpenAIChat: (prompt?: string) => void;
 };
 
-type FlowStep = 'setup' | 'materials' | 'extracting' | 'questions' | 'export' | 'detail';
+type FlowStep = 'setup' | 'materials' | 'mix' | 'extracting' | 'questions' | 'export' | 'detail';
 type Difficulty = ReviewerDifficulty;
 type ExportFormat = ReviewerExportFormat;
 
@@ -135,6 +149,7 @@ function mergeSuggestion(suggestions: string[], currentValue: string) {
 }
 
 export function CreateReviewerFlow({
+  preset,
   onBack,
   onOpenReviewers,
   onOpenAIChat,
@@ -144,8 +159,10 @@ export function CreateReviewerFlow({
   const [step, setStep] = useState<FlowStep>('setup');
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
-  const [category, setCategory] = useState(categories[0]);
-  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(null);
+  const [category, setCategory] = useState(preset?.category ?? categories[0]);
+  const [selectedLibraryId, setSelectedLibraryId] = useState<string | null>(
+    preset?.libraryId ?? null
+  );
   const [libraries, setLibraries] = useState<LibraryRecord[]>([]);
   const [savedReviewers, setSavedReviewers] = useState<ReviewerRecord[]>([]);
   const [subjectSuggestions, setSubjectSuggestions] = useState<string[]>([]);
@@ -159,6 +176,7 @@ export function CreateReviewerFlow({
   const [theme, setTheme] = useState('Modern Academic');
   const [sourceMaterialIds, setSourceMaterialIds] = useState<string[]>([]);
   const [generatedQuestions, setGeneratedQuestions] = useState<ReviewerQuestion[]>([]);
+  const [draftNote, setDraftNote] = useState('');
   const [createdReviewer, setCreatedReviewer] = useState<ReviewerRecord | null>(null);
   const [studyReviewer, setStudyReviewer] = useState<ReviewerRecord | null>(null);
   const [studyMode, setStudyMode] = useState<ReviewerStudyMode>('quiz');
@@ -172,16 +190,14 @@ export function CreateReviewerFlow({
     () => questions.reduce((total, item) => total + item.count, 0),
     [questions]
   );
-  const calculatedContext = useMemo(
-    () => buildCalculatedStudyContext(savedReviewers),
-    [savedReviewers]
-  );
 
   React.useEffect(() => {
     return subscribeToReviewers((reviewers) => {
       setSavedReviewers(reviewers);
       setSubjectSuggestions(getSubjectSuggestions(reviewers));
-      setCategorySuggestions(getCategorySuggestions(reviewers));
+      setCategorySuggestions(
+        Array.from(new Set([...categories, ...getCategorySuggestions(reviewers)])).slice(0, 8)
+      );
     });
   }, []);
 
@@ -195,6 +211,16 @@ export function CreateReviewerFlow({
     extractionSummary?.detectedSubject ||
     selectedLibrary?.name ||
     'General Study';
+  // Weak topics from another subject must not steer this one.
+  const calculatedContext = useMemo(
+    () =>
+      buildCalculatedStudyContext(
+        savedReviewers.filter(
+          (reviewer) => reviewer.subject.toLowerCase() === effectiveSubject.toLowerCase()
+        )
+      ),
+    [effectiveSubject, savedReviewers]
+  );
   const otherTitles = savedReviewers
     .filter((reviewer) => reviewer.id !== createdReviewer?.id)
     .map((reviewer) => reviewer.title);
@@ -254,8 +280,45 @@ export function CreateReviewerFlow({
     setSourceMaterialIds((current) => current.filter((id) => id !== materialId));
   };
 
-  const handleGenerate = () => {
-    void prepareExtraction();
+  const confirmSetup = () => {
+    const typedTitle = title.trim();
+
+    // Checked now, because saving is the last step and the questions are made before it.
+    if (typedTitle && typedTitle.length < 3) {
+      showAlert('Check the title', 'Use at least 3 characters, or leave it blank.');
+      return;
+    }
+
+    if (otherTitles.some((item) => item.trim().toLowerCase() === typedTitle.toLowerCase())) {
+      showAlert('Title already used', 'You have a reviewer with this title. Choose another one.');
+      return;
+    }
+
+    setStep('materials');
+  };
+
+  const leaveFlow = () => {
+    if (createdReviewer || (generatedQuestions.length === 0 && !isGenerating)) {
+      onBack();
+      return;
+    }
+
+    showAlert('Discard this draft?', 'Your generated questions are not saved yet.', [
+      { text: 'Keep Editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onBack },
+    ]);
+  };
+
+  const confirmRegenerate = () => {
+    if (generatedQuestions.length === 0) {
+      void generateAiQuestions();
+      return;
+    }
+
+    showAlert('Replace these questions?', 'TalinoQ will write a new set from the same materials.', [
+      { text: 'Keep These', style: 'cancel' },
+      { text: 'Replace', style: 'destructive', onPress: () => void generateAiQuestions() },
+    ]);
   };
 
   const prepareExtraction = async () => {
@@ -292,19 +355,21 @@ export function CreateReviewerFlow({
   };
 
   const generateAiQuestions = async () => {
+    setDraftNote('');
     setIsGenerating(true);
     setSaveError(null);
     setStep('questions');
 
     try {
-      const aiQuestions = await generateReviewerQuestionsWithAi({
+      const generated = await generateReviewerQuestionsWithAi({
         ...buildReviewerInput(),
         estimatedItems,
         sourceContent: extractionSummary?.readableCount ? extractionSummary.sourceText : '',
         topic: getSourceTopic(extractionSummary?.materials ?? []),
         calculatedContext,
       });
-      setGeneratedQuestions(aiQuestions);
+      setGeneratedQuestions(generated.questions);
+      setDraftNote(getDraftNote(generated));
       setStep('questions');
     } catch (error) {
       const message = getErrorMessage(error);
@@ -391,7 +456,26 @@ export function CreateReviewerFlow({
         onBack={() => setStep('setup')}
         onMaterialRemoved={untrackSavedMaterial}
         onMaterialSaved={trackSavedMaterial}
+        onNext={() => setStep('mix')}
         selectedIds={sourceMaterialIds}
+      />
+    );
+  }
+
+  if (step === 'mix') {
+    return (
+      <QuestionMixScreen
+        difficulty={difficulty}
+        estimatedItems={estimatedItems}
+        guidanceText={buildSetupGuidance(calculatedContext, effectiveSubject)}
+        materialCount={sourceMaterialIds.length}
+        questions={questions}
+        subject={effectiveSubject}
+        onApplyRecommendedMix={applyRecommendedMix}
+        onBack={() => setStep('materials')}
+        onDifficultyChange={setDifficulty}
+        onNext={() => void prepareExtraction()}
+        onQuestionCountChange={updateQuestionCount}
       />
     );
   }
@@ -416,7 +500,16 @@ export function CreateReviewerFlow({
       <ExtractionScreen
         errorMessage={saveError}
         isExtracting={isExtracting}
-        onBack={() => setStep('setup')}
+        onAddMaterials={() => setStep('materials')}
+        onKeepQuestions={
+          generatedQuestions.length > 0
+            ? () => {
+                setSaveError(null);
+                setStep('questions');
+              }
+            : undefined
+        }
+        onBack={() => setStep('mix')}
         isGenerating={isGenerating}
         summary={extractionSummary}
         onContinue={generateAiQuestions}
@@ -431,6 +524,7 @@ export function CreateReviewerFlow({
         category={category}
         difficulty={difficulty}
         estimatedItems={estimatedItems}
+        draftNote={draftNote}
         generatedQuestions={generatedQuestions}
         extractionSummary={extractionSummary}
         reviewerTitle={reviewerTitle}
@@ -442,12 +536,19 @@ export function CreateReviewerFlow({
           setSaveError(null);
           setStep('extracting');
         }}
+        onCorrectAnswer={(questionId, optionId) =>
+          setGeneratedQuestions((current) =>
+            current.map((question) =>
+              question.id === questionId ? setCorrectOption(question, optionId) : question
+            )
+          )
+        }
         onDeleteQuestion={(id) =>
           setGeneratedQuestions((current) => current.filter((question) => question.id !== id))
         }
         onExport={() => setStep('export')}
         onSave={handleSaveReviewer}
-        onRegenerate={generateAiQuestions}
+        onRegenerate={confirmRegenerate}
       />
     );
   }
@@ -510,32 +611,26 @@ export function CreateReviewerFlow({
 
   return (
     <SetupScreen
-      category={category}
       categories={mergeSuggestion(categorySuggestions, category)}
-      difficulty={difficulty}
-      estimatedItems={estimatedItems}
-      guidanceText={buildSetupGuidance(calculatedContext)}
+      category={category}
       libraries={libraries}
-      selectedLibraryId={selectedLibraryId}
-      questions={questions}
+      selectedLibrary={selectedLibrary}
       subject={subject}
       subjects={mergeSuggestion(subjectSuggestions, subject)}
+      suggestedTitle={getAvailableTitle(`${effectiveSubject} Reviewer`, otherTitles)}
       title={title}
-      onBack={onBack}
+      onBack={leaveFlow}
       onCategoryChange={setCategory}
-      onDifficultyChange={setDifficulty}
       onLibraryChange={(library) => {
         setSelectedLibraryId(library?.id ?? null);
-        if (library) {
-          setSubject((current) => current.trim() || library.name);
-          setCategory(library.name);
-        }
+        // Follow the library, unless the student typed a subject of their own.
+        setSubject((current) =>
+          !current.trim() || libraries.some((item) => item.name === current.trim())
+            ? (library?.name ?? '')
+            : current
+        );
       }}
-      onGenerate={handleGenerate}
-      onAddDocument={() => setStep('materials')}
-      onApplyRecommendedMix={applyRecommendedMix}
-      attachedCount={sourceMaterialIds.length}
-      onQuestionCountChange={updateQuestionCount}
+      onNext={confirmSetup}
       onSubjectChange={setSubject}
       onTitleChange={setTitle}
     />
@@ -710,18 +805,31 @@ function buildImprovePrompt(reviewer: ReviewerRecord | null, title: string) {
     .join(' ');
 }
 
-function buildSetupGuidance(context: ReturnType<typeof buildCalculatedStudyContext>) {
+function getDraftNote({ isChecked, removedCount }: GeneratedReviewer) {
+  if (removedCount > 0) {
+    return `${removedCount} question${removedCount === 1 ? ' was' : 's were'} left out because the AI was not sure of the answer.`;
+  }
+
+  return !isChecked
+    ? 'TalinoQ could not double-check these answers. Compare them with your notes.'
+    : '';
+}
+
+function buildSetupGuidance(
+  context: ReturnType<typeof buildCalculatedStudyContext>,
+  subject: string
+) {
   const focus = context.focusAreas[0];
 
   if (focus) {
-    return `Based on your saved reviewer scores, TalinoQ recommends ${context.recommendedDifficulty} difficulty with extra practice on ${focus.name}.`;
+    return `Your ${subject} scores suggest ${context.recommendedDifficulty} difficulty with extra practice on ${focus.name}.`;
   }
 
   if (context.analytics.studiedCount > 0) {
-    return `TalinoQ calculated ${context.analytics.examReadiness}% exam readiness from ${context.analytics.studiedCount} studied reviewer(s). Recommended difficulty: ${context.recommendedDifficulty}.`;
+    return `You are ${context.analytics.examReadiness}% ready in ${subject}. Try ${context.recommendedDifficulty} difficulty next.`;
   }
 
-  return 'Add learning materials and TalinoQ will calculate subject, topics, and reviewer targets from your real saved sources.';
+  return `You have no ${subject} quiz scores yet. Start with ${context.recommendedDifficulty} difficulty, and TalinoQ will adjust once you finish a quiz.`;
 }
 
 function QuestionGenerationScreen({
@@ -730,12 +838,14 @@ function QuestionGenerationScreen({
   errorMessage,
   extractionSummary,
   estimatedItems,
+  draftNote,
   generatedQuestions,
   isGenerating,
   isSaving,
   reviewerTitle,
   subject,
   onBack,
+  onCorrectAnswer,
   onDeleteQuestion,
   onExport,
   onRegenerate,
@@ -746,12 +856,14 @@ function QuestionGenerationScreen({
   errorMessage?: string | null;
   extractionSummary: ExtractionSummary | null;
   estimatedItems: number;
+  draftNote: string;
   generatedQuestions: ReviewerQuestion[];
   isGenerating: boolean;
   isSaving: boolean;
   reviewerTitle: string;
   subject: string;
   onBack: () => void;
+  onCorrectAnswer: (questionId: string, optionId: string) => void;
   onDeleteQuestion: (questionId: string) => void;
   onExport: () => void;
   onRegenerate: () => void;
@@ -759,7 +871,7 @@ function QuestionGenerationScreen({
 }) {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <FlowHeader title="Reviewer Questions" subtitle="AI question draft" onBack={onBack} />
+      <FlowHeader title="Your Questions" subtitle="Check, then save" step={4} onBack={onBack} />
       <ScrollView
         contentContainerStyle={styles.questionContent}
         showsVerticalScrollIndicator={false}>
@@ -779,50 +891,46 @@ function QuestionGenerationScreen({
             : 'Based on your subject only, with no source text. Check the answers before you study.'}
         </Text>
 
-        <View style={styles.processingList}>
-          <ProcessingRow
-            done={Boolean(extractionSummary)}
-            title="Scanning source material"
-            subtitle={
-              extractionSummary
-                ? `${extractionSummary.readableCount}/${extractionSummary.materialCount} readable source(s)`
-                : 'Preparing sources...'
-            }
-          />
-          <ProcessingRow
-            done={Boolean(extractionSummary)}
-            title="Analyzing key topics"
-            subtitle={
-              extractionSummary?.detectedTopics.length
-                ? extractionSummary.detectedTopics.slice(0, 3).join(', ')
-                : extractionSummary
-                  ? 'No source text to analyze'
-                  : 'Finding core concepts...'
-            }
-          />
-          <ProcessingRow
-            active={isGenerating}
-            done={!isGenerating && generatedQuestions.length > 0}
-            title="Generating exam reviewer"
-            subtitle={
-              generatedQuestions.length > 0
-                ? `${generatedQuestions.length} AI questions ready`
-                : isGenerating
-                  ? 'Writing questions, explanations, and answer keys...'
-                  : 'Not generated yet'
-            }
-          />
-        </View>
+        {draftNote && !isGenerating ? (
+          <View style={styles.draftNote}>
+            <Text style={styles.draftNoteText}>{draftNote}</Text>
+          </View>
+        ) : null}
 
-        {extractionSummary ? (
-          <View style={styles.detectedCard}>
-            <Check size={18} color="#008c84" />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.detectedText}>{extractionSummary.detectedSubject}</Text>
-              <Text style={styles.generatedMeta}>
-                {extractionSummary.characterCount.toLocaleString()} extracted characters
-              </Text>
-            </View>
+        {generatedQuestions.length === 0 || isGenerating ? (
+          <View style={styles.processingList}>
+            <ProcessingRow
+              done={Boolean(extractionSummary)}
+              title="Scanning source material"
+              subtitle={
+                extractionSummary
+                  ? `${extractionSummary.readableCount}/${extractionSummary.materialCount} readable source(s)`
+                  : 'Preparing sources...'
+              }
+            />
+            <ProcessingRow
+              done={Boolean(extractionSummary)}
+              title="Analyzing key topics"
+              subtitle={
+                extractionSummary?.detectedTopics.length
+                  ? extractionSummary.detectedTopics.slice(0, 3).join(', ')
+                  : extractionSummary
+                    ? 'No source text to analyze'
+                    : 'Finding core concepts...'
+              }
+            />
+            <ProcessingRow
+              active={isGenerating}
+              done={!isGenerating && generatedQuestions.length > 0}
+              title="Generating exam reviewer"
+              subtitle={
+                generatedQuestions.length > 0
+                  ? `${generatedQuestions.length} AI questions ready`
+                  : isGenerating
+                    ? 'Writing questions, then double-checking the answers...'
+                    : 'Not generated yet'
+              }
+            />
           </View>
         ) : null}
 
@@ -846,17 +954,6 @@ function QuestionGenerationScreen({
             <TouchableOpacity
               activeOpacity={0.85}
               disabled={isSaving || generatedQuestions.length === 0}
-              onPress={onExport}
-              style={[
-                styles.exportButton,
-                (isSaving || generatedQuestions.length === 0) && styles.disabledButton,
-              ]}>
-              <ArrowDownToLine size={13} color="#ffffff" />
-              <Text style={styles.exportButtonText}>Export</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.85}
-              disabled={isSaving || generatedQuestions.length === 0}
               onPress={onSave}
               style={[
                 styles.saveButton,
@@ -871,10 +968,27 @@ function QuestionGenerationScreen({
                 {isSaving ? 'Saving...' : 'Save Reviewer'}
               </Text>
             </TouchableOpacity>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={isSaving || generatedQuestions.length === 0}
+              onPress={onExport}
+              style={[
+                styles.exportButton,
+                (isSaving || generatedQuestions.length === 0) && styles.disabledButton,
+              ]}>
+              <ArrowDownToLine size={13} color="#ffffff" />
+              <Text style={styles.exportButtonText}>Export</Text>
+            </TouchableOpacity>
           </View>
         )}
 
         {errorMessage ? <Text style={styles.inlineErrorText}>{errorMessage}</Text> : null}
+
+        {generatedQuestions.some(isMultipleChoice) && !isGenerating ? (
+          <Text style={styles.answerHint}>
+            If an answer is wrong, tap the right choice to correct it.
+          </Text>
+        ) : null}
 
         {generatedQuestions.map((question, index) => (
           <View key={question.id} style={styles.questionCard}>
@@ -899,6 +1013,8 @@ function QuestionGenerationScreen({
                   correct={option.isCorrect}
                   letter={String.fromCharCode(65 + optionIndex)}
                   label={option.label}
+                  disabled={isGenerating || isSaving}
+                  onPress={() => onCorrectAnswer(question.id, option.id)}
                 />
               ))
             ) : (
@@ -906,6 +1022,18 @@ function QuestionGenerationScreen({
             )}
           </View>
         ))}
+
+        {generatedQuestions.length > 0 && !isGenerating ? (
+          <TouchableOpacity
+            accessibilityRole="button"
+            activeOpacity={0.86}
+            disabled={isSaving}
+            onPress={onSave}
+            style={[styles.bottomSaveButton, isSaving && styles.disabledButton]}>
+            <Library size={16} color="#ffffff" />
+            <Text style={styles.primaryButtonText}>{isSaving ? 'Saving...' : 'Save Reviewer'}</Text>
+          </TouchableOpacity>
+        ) : null}
 
         <TouchableOpacity
           activeOpacity={0.86}
@@ -1184,38 +1312,6 @@ function ReviewerDetailScreen({
   );
 }
 
-function FlowHeader({
-  title,
-  subtitle,
-  onBack,
-}: {
-  title: string;
-  subtitle: string;
-  onBack: () => void;
-}) {
-  useHardwareBack(onBack);
-
-  return (
-    <View style={styles.flowHeader}>
-      <TouchableOpacity
-        activeOpacity={0.82}
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-        onPress={onBack}
-        style={styles.flowBackButton}>
-        <ArrowLeft size={21} color="#004f4c" />
-      </TouchableOpacity>
-
-      <View style={styles.flowHeaderText}>
-        <Text style={styles.flowTitle}>{title}</Text>
-        <Text style={styles.flowSubtitle}>{subtitle}</Text>
-      </View>
-
-      <View style={styles.flowHeaderSpacer} />
-    </View>
-  );
-}
-
 function Tag({ label }: { label: string }) {
   return (
     <View style={styles.tag}>
@@ -1260,13 +1356,23 @@ function AnswerOption({
   letter,
   label,
   correct,
+  disabled,
+  onPress,
 }: {
   letter: string;
   label: string;
   correct?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
 }) {
   return (
-    <View style={[styles.answerOption, correct && styles.answerOptionCorrect]}>
+    <TouchableOpacity
+      accessibilityRole="radio"
+      accessibilityState={{ checked: Boolean(correct), disabled }}
+      activeOpacity={0.8}
+      disabled={disabled}
+      onPress={onPress}
+      style={[styles.answerOption, correct && styles.answerOptionCorrect]}>
       <View style={[styles.answerLetter, correct && styles.answerLetterCorrect]}>
         <Text style={[styles.answerLetterText, correct && styles.answerLetterTextCorrect]}>
           {letter}
@@ -1274,7 +1380,7 @@ function AnswerOption({
       </View>
       <Text style={[styles.answerLabel, correct && styles.answerLabelCorrect]}>{label}</Text>
       {correct ? <Check size={14} color="#00a56a" /> : null}
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -1339,309 +1445,9 @@ const styles = StyleSheet.create({
     backgroundColor: APP_PAGE_BACKGROUND,
     flex: 1,
   },
-  flowHeader: {
-    alignItems: 'center',
-    backgroundColor: APP_PAGE_BACKGROUND,
-    borderBottomColor: '#e2e8f0',
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    gap: 12,
-    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
-    paddingVertical: 12,
-  },
-  flowBackButton: {
-    alignItems: 'center',
-    backgroundColor: '#eefafa',
-    borderColor: '#ccefed',
-    borderRadius: 999,
-    borderWidth: 1,
-    height: 42,
-    justifyContent: 'center',
-    width: 42,
-  },
-  flowHeaderText: {
-    flex: 1,
-  },
-  flowTitle: {
-    color: '#004f4c',
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  flowSubtitle: {
-    color: '#64748b',
-    fontSize: 11,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-  flowHeaderSpacer: {
-    width: 42,
-  },
-  setupContent: {
-    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
-    paddingTop: 18,
-    paddingBottom: APP_FLOW_BOTTOM_PADDING,
-  },
-  setupTitle: {
-    color: '#172033',
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  setupCopy: {
-    color: '#475569',
-    fontSize: 12,
-    lineHeight: 17,
-    marginTop: 6,
-  },
-  sectionTitleRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-    marginTop: 22,
-  },
-  sectionTitle: {
-    color: '#173635',
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  fieldLabel: {
-    color: '#172033',
-    fontSize: 11,
-    fontWeight: '800',
-    marginBottom: 7,
-    marginTop: 14,
-  },
-  input: {
-    backgroundColor: '#ffffff',
-    borderColor: '#cbd5e1',
-    borderRadius: 6,
-    borderWidth: 1,
-    color: '#172033',
-    fontSize: 13,
-    height: 44,
-    paddingHorizontal: 12,
-  },
-  searchField: {
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    borderColor: '#cbd5e1',
-    borderRadius: 6,
-    borderWidth: 1,
-    flexDirection: 'row',
-    gap: 8,
-    paddingHorizontal: 12,
-  },
-  searchInput: {
-    color: '#172033',
-    flex: 1,
-    fontSize: 13,
-    height: 44,
-  },
-  suggestionRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-    marginTop: 9,
-  },
-  suggestionChip: {
-    backgroundColor: '#eef5fa',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-  },
-  suggestionChipActive: {
-    backgroundColor: '#d9fbf7',
-  },
-  suggestionText: {
-    color: '#64748b',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  suggestionTextActive: {
-    color: '#004f4c',
-  },
-  categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  categoryChip: {
-    backgroundColor: '#ffffff',
-    borderColor: '#cbd5e1',
-    borderRadius: 6,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  categoryChipActive: {
-    backgroundColor: '#004f4c',
-    borderColor: '#004f4c',
-  },
-  categoryText: {
-    color: '#475569',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  categoryTextActive: {
-    color: '#ffffff',
-  },
-  segmented: {
-    backgroundColor: '#f0f3fb',
-    borderColor: '#c8d0df',
-    borderRadius: 6,
-    borderWidth: 1,
-    flexDirection: 'row',
-    marginTop: 10,
-    padding: 2,
-  },
-  segment: {
-    alignItems: 'center',
-    borderRadius: 5,
-    flex: 1,
-    paddingVertical: 10,
-  },
-  segmentActive: {
-    backgroundColor: '#004f4c',
-  },
-  segmentText: {
-    color: '#475569',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  segmentTextActive: {
-    color: '#ffffff',
-  },
-  configList: {
-    borderColor: '#cbd5e1',
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 10,
-    overflow: 'hidden',
-  },
-  configRow: {
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    borderBottomColor: '#e2e8f0',
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    padding: 12,
-  },
-  configText: {
-    flex: 1,
-  },
-  configTitle: {
-    color: '#172033',
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  configSubtitle: {
-    color: '#64748b',
-    fontSize: 10,
-    marginTop: 2,
-  },
-  stepper: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 12,
-  },
-  stepButton: {
-    alignItems: 'center',
-    backgroundColor: '#e8edff',
-    borderRadius: 999,
-    height: 30,
-    justifyContent: 'center',
-    width: 30,
-  },
-  stepSymbol: {
-    color: '#5a6fd6',
-    fontSize: 16,
-    fontWeight: '900',
-  },
-  stepValue: {
-    color: '#173635',
-    fontSize: 13,
-    fontWeight: '900',
-    minWidth: 24,
-    textAlign: 'center',
-  },
-  guidanceCard: {
-    backgroundColor: '#005c58',
-    borderRadius: 10,
-    marginTop: 18,
-    padding: 16,
-  },
-  guidanceHeader: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    gap: 8,
-  },
-  guidanceTitle: {
-    color: '#dffcf9',
-    fontSize: 14,
-    fontWeight: '900',
-  },
-  guidanceText: {
-    color: '#b7e6e2',
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 12,
-  },
-  guidanceButton: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#0e8b82',
-    borderRadius: 6,
-    marginTop: 13,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  guidanceButtonText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '900',
-  },
-  compositionLabel: {
-    color: '#172033',
-    fontSize: 12,
-    fontWeight: '900',
-    marginTop: 22,
-  },
-  compositionCard: {
-    borderColor: '#d3d8ef',
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 8,
-    overflow: 'hidden',
-  },
-  summaryRow: {
-    alignItems: 'center',
-    backgroundColor: '#f5f7ff',
-    borderBottomColor: '#d3d8ef',
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    padding: 14,
-  },
-  summaryLabel: {
-    color: '#64748b',
-    fontSize: 12,
-  },
-  summaryValue: {
-    color: '#004f4c',
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  primaryButton: {
-    alignItems: 'center',
-    backgroundColor: '#007a48',
-    borderRadius: 8,
-    flexDirection: 'row',
-    gap: 8,
-    justifyContent: 'center',
-    marginTop: 22,
-    paddingVertical: 15,
-  },
   primaryButtonText: {
     color: '#ffffff',
-    fontSize: 12,
+    fontSize: 14,
     fontWeight: '900',
   },
   disabledButton: {
@@ -1649,9 +1455,9 @@ const styles = StyleSheet.create({
   },
   inlineErrorText: {
     color: '#b91c1c',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '800',
-    lineHeight: 16,
+    lineHeight: 19,
     marginTop: 10,
   },
   busyRow: {
@@ -1669,128 +1475,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '800',
   },
-  secondaryButton: {
-    alignItems: 'center',
-    borderColor: '#004f4c',
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 11,
-    paddingVertical: 14,
-  },
-  secondaryButtonText: {
-    color: '#004f4c',
-    fontSize: 12,
-    fontWeight: '900',
-  },
-  extractionContent: {
-    paddingHorizontal: APP_PAGE_HORIZONTAL_PADDING,
-    paddingTop: 18,
-    paddingBottom: APP_FLOW_BOTTOM_PADDING,
-  },
-  scanHero: {
-    alignItems: 'center',
-    paddingTop: 20,
-  },
-  scanRing: {
-    alignItems: 'center',
-    borderColor: '#b8f3d3',
-    borderRadius: 999,
-    borderWidth: 4,
-    height: 104,
-    justifyContent: 'center',
-    width: 104,
-  },
-  scanIcon: {
-    alignItems: 'center',
-    backgroundColor: '#006f6a',
-    borderRadius: 18,
-    height: 66,
-    justifyContent: 'center',
-    width: 66,
-  },
-  scanTitle: {
-    color: '#004f4c',
-    fontSize: 21,
-    fontWeight: '900',
-    marginTop: 14,
-  },
-  scanCopy: {
-    color: '#64748b',
-    fontSize: 11,
-    marginTop: 5,
-    textAlign: 'center',
-  },
-  statusGrid: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 26,
-  },
-  statusTile: {
-    backgroundColor: '#ffffff',
-    borderLeftColor: '#42d8e7',
-    borderLeftWidth: 3,
-    flex: 1,
-    padding: 12,
-  },
-  statusTileActive: {
-    borderLeftColor: '#00d382',
-  },
-  statusLabel: {
-    color: '#94a3b8',
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  statusValue: {
-    color: '#004f4c',
-    fontSize: 11,
-    fontWeight: '900',
-    marginTop: 3,
-  },
-  extractedCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 9,
-    marginTop: 10,
-    padding: 14,
-  },
-  extractedTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  extractedLabel: {
-    color: '#94a3b8',
-    fontSize: 9,
-    fontWeight: '900',
-  },
-  characterCount: {
-    color: '#94a3b8',
-    fontSize: 9,
-  },
-  extractedText: {
-    color: '#334155',
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 12,
-  },
-  detectedLabel: {
-    color: '#94a3b8',
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 18,
-  },
-  detectedCard: {
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    borderRadius: 8,
-    flexDirection: 'row',
-    gap: 9,
-    marginTop: 8,
-    padding: 14,
-  },
-  detectedText: {
-    color: '#004f4c',
-    fontSize: 13,
-    fontWeight: '900',
-  },
   tagRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -1805,17 +1489,6 @@ const styles = StyleSheet.create({
   },
   tagText: {
     color: '#008c84',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  addTag: {
-    backgroundColor: '#f1f5f9',
-    borderRadius: 999,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-  },
-  addTagText: {
-    color: '#94a3b8',
     fontSize: 10,
     fontWeight: '800',
   },
@@ -1910,26 +1583,30 @@ const styles = StyleSheet.create({
   exportButton: {
     alignItems: 'center',
     backgroundColor: '#00a56a',
-    borderRadius: 6,
+    borderRadius: 12,
     flex: 1,
     flexDirection: 'row',
     gap: 7,
     justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 12,
     paddingVertical: 12,
   },
   saveButton: {
     alignItems: 'center',
     backgroundColor: '#005c58',
-    borderRadius: 6,
+    borderRadius: 12,
     flex: 1,
     flexDirection: 'row',
     gap: 7,
     justifyContent: 'center',
+    minHeight: 48,
+    paddingHorizontal: 12,
     paddingVertical: 12,
   },
   exportButtonText: {
     color: '#ffffff',
-    fontSize: 11,
+    fontSize: 13,
     fontWeight: '900',
   },
   questionCard: {
@@ -2007,14 +1684,34 @@ const styles = StyleSheet.create({
   answerLabelCorrect: {
     color: '#004f4c',
   },
-  regenerateButton: {
+  answerHint: { color: '#475569', fontSize: 13, lineHeight: 19, marginTop: 16 },
+  draftNote: {
+    backgroundColor: '#fffbeb',
+    borderColor: '#fde68a',
+    borderRadius: 12,
+    borderWidth: 1,
+    marginTop: 14,
+    padding: 12,
+  },
+  draftNoteText: { color: '#92400e', fontSize: 13, lineHeight: 19 },
+  bottomSaveButton: {
     alignItems: 'center',
-    backgroundColor: '#005c58',
-    borderRadius: 8,
+    backgroundColor: '#007a48',
+    borderRadius: 14,
     flexDirection: 'row',
     gap: 8,
     justifyContent: 'center',
     marginTop: 22,
+    paddingVertical: 15,
+  },
+  regenerateButton: {
+    alignItems: 'center',
+    backgroundColor: '#005c58',
+    borderRadius: 14,
+    flexDirection: 'row',
+    gap: 8,
+    justifyContent: 'center',
+    marginTop: 12,
     paddingVertical: 15,
   },
   exportContent: {
@@ -2128,10 +1825,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  previewTools: {
-    flexDirection: 'row',
-    gap: 10,
-  },
   previewPage: {
     backgroundColor: '#ffffff',
     borderColor: '#e2e8f0',
@@ -2164,17 +1857,6 @@ const styles = StyleSheet.create({
     height: 42,
     justifyContent: 'center',
     width: 42,
-  },
-  previewLine: {
-    backgroundColor: '#e2e8f0',
-    height: 1,
-    marginTop: 35,
-  },
-  previewLineShort: {
-    backgroundColor: '#e2e8f0',
-    height: 1,
-    marginTop: 18,
-    width: '70%',
   },
   previewQuestion: {
     color: '#334155',
@@ -2337,11 +2019,6 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '900',
   },
-  viewAllText: {
-    color: '#008c84',
-    fontSize: 11,
-    fontWeight: '900',
-  },
   topicRow: {
     alignItems: 'center',
     backgroundColor: '#ffffff',
@@ -2371,11 +2048,6 @@ const styles = StyleSheet.create({
     color: '#64748b',
     fontSize: 10,
     marginTop: 3,
-  },
-  topicChevron: {
-    color: '#cbd5e1',
-    fontSize: 22,
-    fontWeight: '900',
   },
   generatedArtwork: {
     backgroundColor: '#004f4c',

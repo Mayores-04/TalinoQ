@@ -1,22 +1,27 @@
 import React from 'react';
-import { Text, TextInput, TouchableOpacity, View, Switch } from 'react-native';
+import { Text, TouchableOpacity, View, Switch } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { styles } from './reviewerStyles';
 import { useHardwareBack } from '@/hooks/useHardwareBack';
 
+const CREATE_STEPS = ['Subject', 'Materials', 'Questions', 'Generate'];
+
 export function FlowHeader({
   title,
   subtitle,
+  step,
   onBack,
 }: {
   title: string;
   subtitle: string;
+  /** Shows progress through the steps of making a reviewer, starting at 1. */
+  step?: number;
   onBack: () => void;
 }) {
   useHardwareBack(onBack);
 
-  return (
-    <View style={styles.flowHeader}>
+  const header = (
+    <View style={[styles.flowHeader, step !== undefined && styles.flowHeaderWithSteps]}>
       <TouchableOpacity
         activeOpacity={0.82}
         accessibilityRole="button"
@@ -34,30 +39,27 @@ export function FlowHeader({
       <View style={styles.flowHeaderSpacer} />
     </View>
   );
-}
 
-export function Field({
-  label,
-  value,
-  onChangeText,
-}: {
-  label: string;
-  value: string;
-  onChangeText: (v: string) => void;
-}) {
-  return (
-    <View>
-      <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput value={value} onChangeText={onChangeText} style={styles.input} />
-    </View>
-  );
-}
+  if (step === undefined) {
+    return header;
+  }
 
-export function SectionTitle({ icon, title }: { icon: React.ReactNode; title: string }) {
   return (
-    <View style={styles.sectionTitleRow}>
-      {icon}
-      <Text style={styles.sectionTitle}>{title}</Text>
+    <View style={styles.flowSteps}>
+      {header}
+      <View
+        accessible
+        accessibilityLabel={`Step ${step} of ${CREATE_STEPS.length}, ${CREATE_STEPS[step - 1]}`}
+        style={styles.flowStepsRow}>
+        {CREATE_STEPS.map((label, index) => (
+          <View key={label} style={styles.flowStep}>
+            <View style={[styles.flowStepBar, index < step && styles.flowStepBarActive]} />
+            <Text style={[styles.flowStepLabel, index === step - 1 && styles.flowStepLabelActive]}>
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -89,21 +91,33 @@ export function Segmented({
 }
 
 export function Stepper({
+  label,
   value,
   onMinus,
   onPlus,
 }: {
+  label: string;
   value: number;
   onMinus: () => void;
   onPlus: () => void;
 }) {
   return (
     <View style={styles.stepper}>
-      <TouchableOpacity activeOpacity={0.78} onPress={onMinus} style={styles.stepButton}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`Fewer ${label} questions`}
+        activeOpacity={0.78}
+        onPress={onMinus}
+        style={styles.stepButton}>
         <Text style={styles.stepSymbol}>−</Text>
       </TouchableOpacity>
       <Text style={styles.stepValue}>{value}</Text>
-      <TouchableOpacity activeOpacity={0.78} onPress={onPlus} style={styles.stepButton}>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={`More ${label} questions`}
+        activeOpacity={0.78}
+        onPress={onPlus}
+        style={styles.stepButton}>
         <Text style={styles.stepSymbol}>+</Text>
       </TouchableOpacity>
     </View>

@@ -15,8 +15,8 @@ type AiMentorResponse = {
 };
 
 type AskMentorOptions = {
-  /** "reviewer" asks for a longer, JSON-only reply. */
-  mode?: 'chat' | 'reviewer';
+  /** "reviewer" asks for a longer, JSON-only reply. "check" uses the stronger model. */
+  mode?: 'chat' | 'reviewer' | 'check';
 };
 
 const MAX_HISTORY_MESSAGES = 12;
