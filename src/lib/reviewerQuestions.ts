@@ -88,26 +88,46 @@ function parseQuestion(value: unknown): ReviewerQuestion | null {
   };
 }
 
+const OPTION_LETTER = /^([a-e])[.):]\s+/i;
+
 function parseOptions(value: unknown, answer: string): ReviewerQuestionOption[] {
   if (!Array.isArray(value)) {
     return [];
   }
 
-  const normalizedAnswer = answer.toLowerCase();
-
-  return value
+  const options = value
     .map((option) => {
-      if (typeof option === 'string') {
-        const label = readText(option);
-        return { label, isCorrect: Boolean(label) && label.toLowerCase() === normalizedAnswer };
-      }
-
-      const raw = (option ?? {}) as Record<string, unknown>;
+      const raw = (typeof option === 'string' ? { label: option } : (option ?? {})) as Record<
+        string,
+        unknown
+      >;
       return { label: readText(raw.label), isCorrect: raw.isCorrect === true };
     })
     .filter((option) => option.label)
     .slice(0, 5)
     .map((option, index) => ({ id: String.fromCharCode(97 + index), ...option }));
+
+  // The AI often writes "A. Nucleus". The app draws its own letters, so drop the written ones.
+  const hasLetters =
+    options.length > 1 &&
+    options.every((option) => option.label.match(OPTION_LETTER)?.[1].toLowerCase() === option.id);
+  const normalizedAnswer = answer.toLowerCase();
+
+  return options.map((option) => {
+    const label = hasLetters ? option.label.replace(OPTION_LETTER, '') : option.label;
+    const accepted = [label, `${option.id}. ${label}`, `${option.id}) ${label}`, option.label];
+
+    if (hasLetters) {
+      accepted.push(option.id);
+    }
+
+    return {
+      ...option,
+      label,
+      isCorrect:
+        option.isCorrect || accepted.some((text) => text.toLowerCase() === normalizedAnswer),
+    };
+  });
 }
 
 function parseJsonObject(message: string) {

@@ -93,6 +93,34 @@ describe('parseReviewerQuestions', () => {
     expect(getEnumerationAnswers(questions[1])).toEqual([]);
   });
 
+  it('removes the letters the AI writes in front of options', () => {
+    const lettered = ['A. Nucleus', 'B. Ribosome', 'C. Lysosome'];
+    const questions = parseReviewerQuestions(
+      JSON.stringify({
+        questions: [
+          { prompt: 'Full text', options: lettered, answer: 'B. Ribosome' },
+          { prompt: 'Text only', options: lettered, answer: 'Ribosome' },
+          { prompt: 'Letter only', options: lettered, answer: 'B' },
+          { prompt: 'Plain options', options: ['Nucleus', 'Ribosome'], answer: 'B. Ribosome' },
+          { prompt: 'Real initials', options: ['E. coli', 'B. subtilis'], answer: 'E. coli' },
+        ],
+      })
+    );
+
+    expect(questions.map(getCorrectAnswer)).toEqual([
+      'Ribosome',
+      'Ribosome',
+      'Ribosome',
+      'Ribosome',
+      'E. coli',
+    ]);
+    expect(questions[0].options.map((option) => option.label)).toEqual([
+      'Nucleus',
+      'Ribosome',
+      'Lysosome',
+    ]);
+  });
+
   it('skips items that cannot be graded', () => {
     const questions = parseReviewerQuestions(
       JSON.stringify({
