@@ -72,7 +72,7 @@ export const FAQS: InfoSection[] = [
   },
   {
     title: 'How do I delete my account?',
-    body: 'Open Settings, then Delete Account. This permanently removes your profile, libraries, reviewers, materials and chats.',
+    body: 'Open Settings, then Delete Account. Save a backup first, then type DELETE to confirm. This permanently removes your profile, libraries, reviewers, materials and chats. The backup is for reading and printing, and cannot be loaded back into TalinoQ.',
   },
 ];
 
@@ -101,7 +101,7 @@ export const PRIVACY_SECTIONS: InfoSection[] = [
   },
   {
     title: 'Deleting your data',
-    body: 'You can delete single items in the app, or everything with Settings, then Delete Account. Copies of uploaded files on Cloudinary are not removed automatically. Use Report a Problem to ask for their removal.',
+    body: 'You can delete single items in the app, or everything with Settings, then Delete Account, where you can also save a backup of your data. Copies of uploaded files on Cloudinary are not removed automatically. Use Report a Problem to ask for their removal.',
   },
   {
     title: 'Children',

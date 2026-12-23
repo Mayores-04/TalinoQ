@@ -26,6 +26,7 @@ import {
   setDoc,
   type Firestore,
 } from 'firebase/firestore';
+import { forgetGoogleAccount } from '@/lib/googleAccount';
 import { confirmSave } from '@/lib/networkService';
 
 const projectId = 'talinoq-051726';
@@ -288,6 +289,7 @@ export async function loginWithGoogleIdToken(idToken: string) {
 export async function signOutUser() {
   const auth = requireAuth();
   await signOut(auth);
+  await forgetGoogleAccount();
 }
 
 export { firebaseApp, firebaseAuth, firebaseDb };
