@@ -17,7 +17,7 @@ import {
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
-import { confirmSave } from '@/lib/networkService';
+import { assertOnline, confirmSave } from '@/lib/networkService';
 
 export type LibraryColor = '#004f4c' | '#007a80' | '#020a68' | '#7c3aed' | '#ee845e';
 
@@ -204,6 +204,7 @@ export function getCachedLibraries() {
 
 export async function createLibrary(input: CreateLibraryInput) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const draft = validateLibraryInput(input);
   const duplicateQuery = query(
     librariesCollection(userId),
@@ -238,6 +239,7 @@ export async function createLibrary(input: CreateLibraryInput) {
 
 export async function updateLibrary(libraryId: string, input: CreateLibraryInput) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const draft = validateLibraryInput(input);
   const duplicateQuery = query(
     librariesCollection(userId),
@@ -261,6 +263,7 @@ export async function updateLibrary(libraryId: string, input: CreateLibraryInput
 
 export async function deleteLibrary(libraryId: string) {
   const userId = getLibraryUserId();
+  await assertOnline();
   const reviewersSnapshot = await getDocs(
     query(reviewersCollection(userId), where('libraryId', '==', libraryId), limit(1))
   );

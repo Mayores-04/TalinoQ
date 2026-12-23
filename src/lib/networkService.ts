@@ -11,6 +11,13 @@ export async function isOnline() {
   return (await NetInfo.fetch()).isConnected !== false;
 }
 
+/** Call this before any lookup that comes ahead of a save, because lookups also wait offline. */
+export async function assertOnline() {
+  if (!(await isOnline())) {
+    throw new Error(OFFLINE_MESSAGE);
+  }
+}
+
 const SAVE_TIMEOUT_MS = 12_000;
 
 /**
@@ -18,9 +25,7 @@ const SAVE_TIMEOUT_MS = 12_000;
  * This stops before the write when the phone is offline, and stops waiting when it is too slow.
  */
 export async function confirmSave<T>(write: () => Promise<T>): Promise<T> {
-  if (!(await isOnline())) {
-    throw new Error(OFFLINE_MESSAGE);
-  }
+  await assertOnline();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

@@ -20,7 +20,7 @@ import {
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
 import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import type { MaterialPreview } from '@/lib/learningMaterials';
-import { confirmSave } from '@/lib/networkService';
+import { assertOnline, confirmSave } from '@/lib/networkService';
 
 export type AiChatMode = 'normal_chat' | 'creating_reviewer' | 'saving_material';
 export type AiChatMessageRole = 'user' | 'assistant' | 'system';
@@ -354,6 +354,7 @@ export async function fetchAiChatMessages(chatId: string) {
 
 export async function saveAiChatMessage(input: SaveAiChatMessageInput) {
   const userId = getAiChatUserId();
+  await assertOnline();
   const chatRef = input.chatId
     ? doc(aiChatsCollection(userId), input.chatId)
     : doc(aiChatsCollection(userId));
@@ -441,6 +442,7 @@ export async function updateAiChatLinks(
 
 export async function deleteAiChat(chatId: string) {
   const userId = getAiChatUserId();
+  await assertOnline();
   const messages = await getDocs(aiMessagesCollection(userId, chatId));
 
   // Firestore allows 500 writes per batch.
@@ -455,6 +457,7 @@ export async function deleteAiChat(chatId: string) {
 
 export async function createEmptyAiChat() {
   const userId = getAiChatUserId();
+  await assertOnline();
   const uniqueTitle = await resolveUniqueChatTitle(userId, 'New Chat');
   const chatRef = await confirmSave(() =>
     addDoc(aiChatsCollection(userId), {
@@ -476,6 +479,7 @@ export async function createEmptyAiChat() {
 
 export async function renameAiChat(chatId: string, title: string) {
   const userId = getAiChatUserId();
+  await assertOnline();
   const nextTitle = title.trim() || 'Untitled Chat';
   const snapshot = await getDocs(aiChatsCollection(userId));
   const hasDuplicate = snapshot.docs.some((docSnapshot) => {

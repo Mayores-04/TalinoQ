@@ -20,7 +20,7 @@ import {
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
 import { MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
-import { confirmSave } from '@/lib/networkService';
+import { assertOnline, confirmSave } from '@/lib/networkService';
 
 export type ReviewerDifficulty = 'Easy' | 'Medium' | 'Hard';
 export type ReviewerStatus = 'Ready' | 'Exported';
@@ -452,6 +452,7 @@ export function getCachedReviewers() {
 
 export async function createReviewer(input: CreateReviewerInput) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
   const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
@@ -521,6 +522,7 @@ export async function fetchReviewer(reviewerId: string) {
 
 export async function updateReviewer(reviewerId: string, input: CreateReviewerInput) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
   const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
@@ -603,6 +605,7 @@ export async function updateReviewerStudyProgress(
 
 export async function deleteReviewer(reviewerId: string) {
   const userId = getReviewerUserId();
+  await assertOnline();
   const db = getReviewerDb();
   const reviewerRef = doc(reviewersCollection(userId), reviewerId);
   const currentSnapshot = await getDoc(reviewerRef);
