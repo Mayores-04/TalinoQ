@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   ActivityIndicator,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -30,6 +28,7 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { LoadingSkeleton } from '@/components/app/LoadingSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { isStudied } from '@/lib/studyAnalytics';
+import { AppSheet } from '@/components/app/AppSheet';
 import { showAlert } from '@/lib/dialogs';
 import { getErrorMessage } from '@/lib/errorMessages';
 import {
@@ -56,9 +55,8 @@ import { ReviewerStudyPage, type ReviewerStudyMode } from '@/app/pages/reviewer/
 type ReviewersPageProps = {
   initialReviewerId?: string | null;
   onBack?: () => void;
-  onCreateReviewer?: () => void;
+  onCreateReviewer?: (libraryId?: string) => void;
   onOpenHome?: () => void;
-  onOpenCreate?: () => void;
   onOpenProgress?: () => void;
   onOpenAIChat?: () => void;
   onStudyModeChange?: (open: boolean) => void;
@@ -77,7 +75,6 @@ const libraryColors: LibraryColor[] = ['#004f4c', '#007a80', '#020a68', '#7c3aed
 export function ReviewersPage({
   initialReviewerId,
   onCreateReviewer,
-  onOpenCreate,
   onStudyModeChange,
 }: ReviewersPageProps) {
   const cachedLibraries = getCachedLibraries();
@@ -98,7 +95,7 @@ export function ReviewersPage({
   const [librariesLoading, setLibrariesLoading] = useState(!cachedLibraries);
   const { refreshing, refresh } = usePullToRefresh();
   const isLoading = reviewersLoading || librariesLoading;
-  const openCreate = onOpenCreate ?? onCreateReviewer;
+  const openCreate = () => onCreateReviewer?.();
 
   const openStudy = (reviewer: ReviewerRecord, mode: ReviewerStudyMode) => {
     setSelectedReviewer(null);
@@ -263,7 +260,7 @@ export function ReviewersPage({
                 {sections.map((section) => (
                   <LibrarySectionCard
                     key={section.library.id}
-                    onCreateReviewer={openCreate}
+                    onCreateReviewer={() => onCreateReviewer?.(section.library.id)}
                     onEditLibrary={() => {
                       setSelectedLibrary(section.library);
                       setLibraryModalOpen(true);
@@ -543,7 +540,9 @@ function LibrarySectionCard({
       ) : (
         <View style={styles.emptyFolderInline}>
           <Text style={styles.emptyFolderTitle}>Empty library</Text>
-          <Text style={styles.emptyFolderText}>Add a reviewer later and choose this folder.</Text>
+          <Text style={styles.emptyFolderText}>
+            Add a reviewer and it will be saved in this library.
+          </Text>
           <TouchableOpacity
             activeOpacity={0.84}
             onPress={onCreateReviewer}
@@ -685,84 +684,73 @@ function LibraryModal({
   };
 
   return (
-    <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
-        <View style={styles.managerSheet}>
-          <View style={styles.managerHeader}>
-            <View style={styles.managerHeading}>
-              <Text style={styles.managerEyebrow}>{library ? 'Edit Library' : 'New Library'}</Text>
-              <Text style={styles.managerTitle}>
-                {library ? library.name : 'Create a Subject Folder'}
-              </Text>
-            </View>
-            <TouchableOpacity activeOpacity={0.8} onPress={onClose} style={styles.managerClose}>
-              <Text style={styles.managerCloseText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.managerLabel}>Library / Subject Name</Text>
-          <TextInput
-            autoCapitalize="words"
-            value={name}
-            onChangeText={setName}
-            placeholder="e.g., Quantum Mechanics"
-            placeholderTextColor="#94a3b8"
-            style={styles.managerInput}
-          />
-
-          <Text style={styles.managerLabel}>Description</Text>
-          <TextInput
-            multiline
-            value={description}
-            onChangeText={setDescription}
-            placeholder="Optional notes about this library"
-            placeholderTextColor="#94a3b8"
-            style={[styles.managerInput, styles.managerTextArea]}
-          />
-
-          <Text style={styles.managerLabel}>Color</Text>
-          <View style={styles.colorRow}>
-            {libraryColors.map((item) => (
-              <TouchableOpacity
-                key={item}
-                activeOpacity={0.78}
-                onPress={() => setColor(item)}
-                style={[
-                  styles.colorSwatch,
-                  { backgroundColor: item },
-                  color === item && styles.colorSwatchActive,
-                ]}
-              />
-            ))}
-          </View>
-
-          {errorMessage ? <Text style={styles.modalErrorText}>{errorMessage}</Text> : null}
-
-          <View style={styles.managerActions}>
-            {library ? (
-              <TouchableOpacity
-                activeOpacity={0.82}
-                disabled={busy}
-                onPress={confirmDelete}
-                style={[styles.managerDeleteButton, busy && styles.managerButtonDisabled]}>
-                <Text style={styles.managerDeleteText}>Delete</Text>
-              </TouchableOpacity>
-            ) : null}
+    <AppSheet
+      visible={visible}
+      onClose={onClose}
+      eyebrow={library ? 'Edit Library' : 'New Library'}
+      title={library ? library.name : 'Create a Subject Folder'}
+      footer={
+        <View style={styles.managerActions}>
+          {library ? (
             <TouchableOpacity
-              activeOpacity={0.86}
+              activeOpacity={0.82}
               disabled={busy}
-              onPress={saveLibrary}
-              style={[styles.managerSaveButton, busy && styles.managerButtonDisabled]}>
-              {busy ? (
-                <ActivityIndicator color="#ffffff" size="small" />
-              ) : (
-                <Text style={styles.managerSaveText}>{library ? 'Save Changes' : 'Create'}</Text>
-              )}
+              onPress={confirmDelete}
+              style={[styles.managerDeleteButton, busy && styles.managerButtonDisabled]}>
+              <Text style={styles.managerDeleteText}>Delete</Text>
             </TouchableOpacity>
-          </View>
+          ) : null}
+          <TouchableOpacity
+            activeOpacity={0.86}
+            disabled={busy}
+            onPress={saveLibrary}
+            style={[styles.managerSaveButton, busy && styles.managerButtonDisabled]}>
+            {busy ? (
+              <ActivityIndicator color="#ffffff" size="small" />
+            ) : (
+              <Text style={styles.managerSaveText}>{library ? 'Save Changes' : 'Create'}</Text>
+            )}
+          </TouchableOpacity>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      }>
+      <Text style={styles.managerLabel}>Library / Subject Name</Text>
+      <TextInput
+        autoCapitalize="words"
+        value={name}
+        onChangeText={setName}
+        placeholder="e.g., Quantum Mechanics"
+        placeholderTextColor="#94a3b8"
+        style={styles.managerInput}
+      />
+
+      <Text style={styles.managerLabel}>Description</Text>
+      <TextInput
+        multiline
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Optional notes about this library"
+        placeholderTextColor="#94a3b8"
+        style={[styles.managerInput, styles.managerTextArea]}
+      />
+
+      <Text style={styles.managerLabel}>Color</Text>
+      <View style={styles.colorRow}>
+        {libraryColors.map((item) => (
+          <TouchableOpacity
+            key={item}
+            activeOpacity={0.78}
+            onPress={() => setColor(item)}
+            style={[
+              styles.colorSwatch,
+              { backgroundColor: item },
+              color === item && styles.colorSwatchActive,
+            ]}
+          />
+        ))}
+      </View>
+
+      {errorMessage ? <Text style={styles.modalErrorText}>{errorMessage}</Text> : null}
+    </AppSheet>
   );
 }
 
@@ -870,177 +858,157 @@ function ReviewerManagerModal({
   };
 
   return (
-    <Modal animationType="slide" transparent visible={Boolean(reviewer)} onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
-        <View style={styles.managerSheet}>
-          <View style={styles.managerHeader}>
-            <View style={styles.managerHeading}>
-              <Text style={styles.managerEyebrow}>Reviewer Details</Text>
-              <Text style={styles.managerTitle}>{reviewer.title}</Text>
-            </View>
-            <TouchableOpacity activeOpacity={0.8} onPress={onClose} style={styles.managerClose}>
-              <Text style={styles.managerCloseText}>Close</Text>
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView showsVerticalScrollIndicator={false}>
-            <View style={styles.studyActionGrid}>
-              <TouchableOpacity
-                activeOpacity={0.86}
-                onPress={() => onOpenStudy(reviewer, 'quiz')}
-                style={styles.studyPrimaryAction}>
-                <Brain size={17} color="#ffffff" />
-                <Text style={styles.studyPrimaryText}>Start Quiz</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.86}
-                onPress={() => onOpenStudy(reviewer, 'flashcards')}
-                style={styles.studySecondaryAction}>
-                <BookOpen size={17} color="#004f4c" />
-                <Text style={styles.studySecondaryText}>Study Flashcards</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                activeOpacity={0.86}
-                onPress={() => onOpenStudy(reviewer, 'typed')}
-                style={styles.studySecondaryAction}>
-                <PenLine size={17} color="#004f4c" />
-                <Text style={styles.studySecondaryText}>Answer Practice</Text>
-              </TouchableOpacity>
-              <View style={styles.exportActionRow}>
-                {(['PDF', 'DOCX'] as ReviewerExportFormat[]).map((format) => (
-                  <TouchableOpacity
-                    key={format}
-                    accessibilityRole="button"
-                    activeOpacity={0.86}
-                    disabled={busy}
-                    onPress={() => exportReviewer(format)}
-                    style={[
-                      styles.studySecondaryAction,
-                      styles.exportAction,
-                      busy && styles.managerButtonDisabled,
-                    ]}>
-                    <Download size={17} color="#004f4c" />
-                    <Text style={styles.studySecondaryText}>Export {format}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            </View>
-
-            <Text style={styles.managerLabel}>Title</Text>
-            <TextInput value={title} onChangeText={setTitle} style={styles.managerInput} />
-
-            <Text style={styles.managerLabel}>Library / Subject Folder</Text>
-            <View style={styles.libraryPickerRow}>
-              <TouchableOpacity
-                activeOpacity={0.8}
-                onPress={() => setSelectedLibraryId(null)}
-                style={[
-                  styles.libraryPickerChip,
-                  !selectedLibraryId && styles.libraryPickerChipActive,
-                ]}>
-                <Text
-                  style={[
-                    styles.libraryPickerText,
-                    !selectedLibraryId && styles.libraryPickerTextActive,
-                  ]}>
-                  Unfiled
-                </Text>
-              </TouchableOpacity>
-              {libraries.map((library) => (
-                <TouchableOpacity
-                  key={library.id}
-                  activeOpacity={0.8}
-                  onPress={() => {
-                    setSelectedLibraryId(library.id);
-                    setCategory(library.name);
-                  }}
-                  style={[
-                    styles.libraryPickerChip,
-                    selectedLibraryId === library.id && styles.libraryPickerChipActive,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.libraryPickerText,
-                      selectedLibraryId === library.id && styles.libraryPickerTextActive,
-                    ]}>
-                    {library.name}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <Text style={styles.managerLabel}>Subject</Text>
-            <TextInput value={subject} onChangeText={setSubject} style={styles.managerInput} />
-
-            <Text style={styles.managerLabel}>Category</Text>
-            <TextInput value={category} onChangeText={setCategory} style={styles.managerInput} />
-
-            <View style={styles.managerStatsRow}>
-              <View style={styles.managerStat}>
-                <Text style={styles.managerStatLabel}>Items</Text>
-                <Text style={styles.managerStatValue}>{reviewer.estimatedItems}</Text>
-              </View>
-              <View style={styles.managerStat}>
-                <Text style={styles.managerStatLabel}>Questions</Text>
-                <Text style={styles.managerStatValue}>{reviewer.generatedQuestions.length}</Text>
-              </View>
-              <View style={styles.managerStat}>
-                <Text style={styles.managerStatLabel}>Sources</Text>
-                <Text style={styles.managerStatValue}>{reviewer.sourceMaterialIds.length}</Text>
-              </View>
-            </View>
-
-            <View style={styles.statusSwitchRow}>
-              {(['Ready', 'Exported'] as ReviewerStatus[]).map((item) => (
-                <TouchableOpacity
-                  key={item}
-                  activeOpacity={0.84}
-                  onPress={() => setStatus(item)}
-                  style={[styles.statusSwitch, status === item && styles.statusSwitchActive]}>
-                  <Text
-                    style={[
-                      styles.statusSwitchText,
-                      status === item && styles.statusSwitchTextActive,
-                    ]}>
-                    {item}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-
-            <View style={styles.managerQuestionPreview}>
-              <Text style={styles.managerQuestionTitle}>Saved AI Questions</Text>
-              {reviewer.generatedQuestions.slice(0, 3).map((question, index) => (
-                <Text key={question.id} style={styles.managerQuestionText}>
-                  {index + 1}. {question.prompt}
-                </Text>
-              ))}
-            </View>
-          </ScrollView>
-
-          <View style={styles.managerActions}>
+    <AppSheet
+      visible
+      onClose={onClose}
+      eyebrow="Reviewer Details"
+      title={reviewer.title}
+      footer={
+        <View style={styles.managerActions}>
+          <TouchableOpacity
+            activeOpacity={0.82}
+            disabled={busy}
+            onPress={confirmDelete}
+            style={[styles.managerDeleteButton, busy && styles.managerButtonDisabled]}>
+            <Text style={styles.managerDeleteText}>Delete</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.86}
+            disabled={busy}
+            onPress={saveChanges}
+            style={[styles.managerSaveButton, busy && styles.managerButtonDisabled]}>
+            {busy ? (
+              <ActivityIndicator color="#ffffff" size="small" />
+            ) : (
+              <Text style={styles.managerSaveText}>Save Changes</Text>
+            )}
+          </TouchableOpacity>
+        </View>
+      }>
+      <View style={styles.studyActionGrid}>
+        <TouchableOpacity
+          activeOpacity={0.86}
+          onPress={() => onOpenStudy(reviewer, 'quiz')}
+          style={styles.studyPrimaryAction}>
+          <Brain size={17} color="#ffffff" />
+          <Text style={styles.studyPrimaryText}>Start Quiz</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.86}
+          onPress={() => onOpenStudy(reviewer, 'flashcards')}
+          style={styles.studySecondaryAction}>
+          <BookOpen size={17} color="#004f4c" />
+          <Text style={styles.studySecondaryText}>Study Flashcards</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          activeOpacity={0.86}
+          onPress={() => onOpenStudy(reviewer, 'typed')}
+          style={styles.studySecondaryAction}>
+          <PenLine size={17} color="#004f4c" />
+          <Text style={styles.studySecondaryText}>Answer Practice</Text>
+        </TouchableOpacity>
+        <View style={styles.exportActionRow}>
+          {(['PDF', 'DOCX'] as ReviewerExportFormat[]).map((format) => (
             <TouchableOpacity
-              activeOpacity={0.82}
-              disabled={busy}
-              onPress={confirmDelete}
-              style={[styles.managerDeleteButton, busy && styles.managerButtonDisabled]}>
-              <Text style={styles.managerDeleteText}>Delete</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
+              key={format}
+              accessibilityRole="button"
               activeOpacity={0.86}
               disabled={busy}
-              onPress={saveChanges}
-              style={[styles.managerSaveButton, busy && styles.managerButtonDisabled]}>
-              {busy ? (
-                <ActivityIndicator color="#ffffff" size="small" />
-              ) : (
-                <Text style={styles.managerSaveText}>Save Changes</Text>
-              )}
+              onPress={() => exportReviewer(format)}
+              style={[
+                styles.studySecondaryAction,
+                styles.exportAction,
+                busy && styles.managerButtonDisabled,
+              ]}>
+              <Download size={17} color="#004f4c" />
+              <Text style={styles.studySecondaryText}>Export {format}</Text>
             </TouchableOpacity>
-          </View>
+          ))}
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      </View>
+
+      <Text style={styles.managerLabel}>Title</Text>
+      <TextInput value={title} onChangeText={setTitle} style={styles.managerInput} />
+
+      <Text style={styles.managerLabel}>Library / Subject Folder</Text>
+      <View style={styles.libraryPickerRow}>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => setSelectedLibraryId(null)}
+          style={[styles.libraryPickerChip, !selectedLibraryId && styles.libraryPickerChipActive]}>
+          <Text
+            style={[
+              styles.libraryPickerText,
+              !selectedLibraryId && styles.libraryPickerTextActive,
+            ]}>
+            Unfiled
+          </Text>
+        </TouchableOpacity>
+        {libraries.map((library) => (
+          <TouchableOpacity
+            key={library.id}
+            activeOpacity={0.8}
+            onPress={() => setSelectedLibraryId(library.id)}
+            style={[
+              styles.libraryPickerChip,
+              selectedLibraryId === library.id && styles.libraryPickerChipActive,
+            ]}>
+            <Text
+              style={[
+                styles.libraryPickerText,
+                selectedLibraryId === library.id && styles.libraryPickerTextActive,
+              ]}>
+              {library.name}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <Text style={styles.managerLabel}>Subject</Text>
+      <TextInput value={subject} onChangeText={setSubject} style={styles.managerInput} />
+
+      <Text style={styles.managerLabel}>Category</Text>
+      <TextInput value={category} onChangeText={setCategory} style={styles.managerInput} />
+
+      <View style={styles.managerStatsRow}>
+        <View style={styles.managerStat}>
+          <Text style={styles.managerStatLabel}>Items</Text>
+          <Text style={styles.managerStatValue}>{reviewer.estimatedItems}</Text>
+        </View>
+        <View style={styles.managerStat}>
+          <Text style={styles.managerStatLabel}>Questions</Text>
+          <Text style={styles.managerStatValue}>{reviewer.generatedQuestions.length}</Text>
+        </View>
+        <View style={styles.managerStat}>
+          <Text style={styles.managerStatLabel}>Sources</Text>
+          <Text style={styles.managerStatValue}>{reviewer.sourceMaterialIds.length}</Text>
+        </View>
+      </View>
+
+      <View style={styles.statusSwitchRow}>
+        {(['Ready', 'Exported'] as ReviewerStatus[]).map((item) => (
+          <TouchableOpacity
+            key={item}
+            activeOpacity={0.84}
+            onPress={() => setStatus(item)}
+            style={[styles.statusSwitch, status === item && styles.statusSwitchActive]}>
+            <Text
+              style={[styles.statusSwitchText, status === item && styles.statusSwitchTextActive]}>
+              {item}
+            </Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      <View style={styles.managerQuestionPreview}>
+        <Text style={styles.managerQuestionTitle}>Saved AI Questions</Text>
+        {reviewer.generatedQuestions.slice(0, 3).map((question, index) => (
+          <Text key={question.id} style={styles.managerQuestionText}>
+            {index + 1}. {question.prompt}
+          </Text>
+        ))}
+      </View>
+    </AppSheet>
   );
 }
 
@@ -1506,54 +1474,6 @@ const styles = StyleSheet.create({
   },
   skeletonCardGap: {
     marginTop: 14,
-  },
-  modalScrim: {
-    backgroundColor: 'rgba(0, 31, 54, 0.36)',
-    flex: 1,
-    justifyContent: 'flex-end',
-  },
-  managerSheet: {
-    backgroundColor: '#ffffff',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    maxHeight: '86%',
-    paddingBottom: 18,
-    paddingHorizontal: 18,
-    paddingTop: 18,
-  },
-  managerHeader: {
-    alignItems: 'flex-start',
-    flexDirection: 'row',
-    gap: 12,
-    justifyContent: 'space-between',
-    marginBottom: 14,
-  },
-  managerHeading: {
-    flex: 1,
-  },
-  managerEyebrow: {
-    color: '#007a80',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-    textTransform: 'uppercase',
-  },
-  managerTitle: {
-    color: '#003a70',
-    fontSize: 18,
-    fontWeight: '900',
-    marginTop: 3,
-  },
-  managerClose: {
-    backgroundColor: '#eef5fa',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  managerCloseText: {
-    color: '#004f4c',
-    fontSize: 11,
-    fontWeight: '900',
   },
   managerLabel: {
     color: '#64748b',

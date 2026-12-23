@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Image,
-  Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -32,6 +30,7 @@ import {
 import { subscribeToLibraries } from '@/lib/libraries';
 import { getCachedReviewers, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
 import { buildStudyAnalytics } from '@/lib/studyAnalytics';
+import { AppSheet } from '@/components/app/AppSheet';
 import { showAlert } from '@/lib/dialogs';
 import { getErrorMessage } from '@/lib/errorMessages';
 import { markUserProfileSynced, updateUserProfileDetails, type UserProfile } from '@/lib/firebase';
@@ -288,80 +287,65 @@ export function UserProfilePage({
         </>
       </ScrollView>
 
-      <Modal
+      <AppSheet
         visible={panelMode !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setPanelMode(null)}>
-        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{getPanelTitle(panelMode)}</Text>
-
-            {panelMode === 'edit' ? (
-              <View style={styles.modalBody}>
-                <ProfileInput label="Full name" value={displayName} onChangeText={setDisplayName} />
-                <ProfileInput label="First name" value={firstName} onChangeText={setFirstName} />
-                <TouchableOpacity
-                  activeOpacity={0.84}
-                  onPress={saveProfile}
-                  disabled={isSaving}
-                  style={styles.modalPrimaryButton}>
-                  <Save size={16} color="#ffffff" />
-                  <Text style={styles.modalPrimaryText}>
-                    {isSaving ? 'Saving...' : 'Save Profile'}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-
-            {panelMode === 'sync' ? (
-              <View style={styles.modalBody}>
-                <Text style={styles.modalCopy}>
-                  Your libraries, reviewers and chats sync automatically while you are online.
-                </Text>
-                <Text style={styles.modalCopy}>
-                  Last manual sync: {lastSync ? lastSync.toLocaleString() : 'not yet'}
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.84}
-                  onPress={runManualSync}
-                  style={styles.modalPrimaryButton}>
-                  <RefreshCw size={16} color="#ffffff" />
-                  <Text style={styles.modalPrimaryText}>Sync Now</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-
-            {panelMode === 'privacy' ? (
-              <View style={styles.modalBody}>
-                <View style={styles.privacyNote}>
-                  <ShieldCheck size={18} color="#0f766e" />
-                  <Text style={styles.privacyNoteText}>
-                    Your notes and reviewers are private to this account. Text you send to TalinoQ
-                    AI is processed by Groq. Uploaded files are stored on Cloudinary, where anyone
-                    with the file link can open them.
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            {panelMode === 'data' ? (
-              <View style={styles.modalBody}>
-                <DataMetric label="Saved reviewers" value={`${analytics.reviewerCount}`} />
-                <DataMetric label="Libraries" value={`${libraryCount}`} />
-                <DataMetric label="Cloud account" value={currentUser ? 'Connected' : 'Guest'} />
-              </View>
-            ) : null}
-
+        eyebrow="Account"
+        title={getPanelTitle(panelMode)}
+        onClose={() => setPanelMode(null)}>
+        {panelMode === 'edit' ? (
+          <View style={styles.modalBody}>
+            <ProfileInput label="Full name" value={displayName} onChangeText={setDisplayName} />
+            <ProfileInput label="First name" value={firstName} onChangeText={setFirstName} />
             <TouchableOpacity
-              activeOpacity={0.76}
-              onPress={() => setPanelMode(null)}
-              style={styles.modalSecondaryButton}>
-              <Text style={styles.modalSecondaryText}>Close</Text>
+              activeOpacity={0.84}
+              onPress={saveProfile}
+              disabled={isSaving}
+              style={styles.modalPrimaryButton}>
+              <Save size={16} color="#ffffff" />
+              <Text style={styles.modalPrimaryText}>{isSaving ? 'Saving...' : 'Save Profile'}</Text>
             </TouchableOpacity>
           </View>
-        </KeyboardAvoidingView>
-      </Modal>
+        ) : null}
+
+        {panelMode === 'sync' ? (
+          <View style={styles.modalBody}>
+            <Text style={styles.modalCopy}>
+              Your libraries, reviewers and chats sync automatically while you are online.
+            </Text>
+            <Text style={styles.modalCopy}>
+              Last manual sync: {lastSync ? lastSync.toLocaleString() : 'not yet'}
+            </Text>
+            <TouchableOpacity
+              activeOpacity={0.84}
+              onPress={runManualSync}
+              style={styles.modalPrimaryButton}>
+              <RefreshCw size={16} color="#ffffff" />
+              <Text style={styles.modalPrimaryText}>Sync Now</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
+        {panelMode === 'privacy' ? (
+          <View style={styles.modalBody}>
+            <View style={styles.privacyNote}>
+              <ShieldCheck size={18} color="#0f766e" />
+              <Text style={styles.privacyNoteText}>
+                Your notes and reviewers are private to this account. Text you send to TalinoQ AI is
+                processed by Groq. Uploaded files are stored on Cloudinary, where anyone with the
+                file link can open them.
+              </Text>
+            </View>
+          </View>
+        ) : null}
+
+        {panelMode === 'data' ? (
+          <View style={styles.modalBody}>
+            <DataMetric label="Saved reviewers" value={`${analytics.reviewerCount}`} />
+            <DataMetric label="Libraries" value={`${libraryCount}`} />
+            <DataMetric label="Cloud account" value={currentUser ? 'Connected' : 'Guest'} />
+          </View>
+        ) : null}
+      </AppSheet>
     </SafeAreaView>
   );
 }
@@ -687,27 +671,9 @@ const styles = StyleSheet.create({
   actionTitleDanger: {
     color: '#dc2626',
   },
-  modalBackdrop: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(15, 23, 42, 0.5)',
-    flex: 1,
-    justifyContent: 'center',
-    padding: 22,
-  },
-  modalCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 18,
-    padding: 20,
-    width: '100%',
-  },
-  modalTitle: {
-    color: '#111827',
-    fontSize: 20,
-    fontWeight: '900',
-  },
   modalBody: {
     gap: 14,
-    marginTop: 18,
+    paddingTop: 6,
   },
   inputLabel: {
     color: '#64748b',
@@ -737,16 +703,6 @@ const styles = StyleSheet.create({
   },
   modalPrimaryText: {
     color: '#ffffff',
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  modalSecondaryButton: {
-    alignItems: 'center',
-    marginTop: 14,
-    paddingVertical: 10,
-  },
-  modalSecondaryText: {
-    color: '#64748b',
     fontSize: 13,
     fontWeight: '900',
   },
