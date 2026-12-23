@@ -115,6 +115,15 @@ describe('extractPdfText', () => {
     ).toBe('HIfi');
   });
 
+  it('uses glyph widths to tell letter spacing from word gaps', async () => {
+    const font =
+      '<< /Type /Font /Subtype /Type1 /FirstChar 32 /Widths [250 ' + '500 '.repeat(94) + '] >>';
+    // Each letter is 5 units wide at size 10 and placed on its own, as Android and Chrome do.
+    const content =
+      'BT /F1 10 Tf 1 0 0 1 0 700 Tm (C) Tj 5.4 0 Td (e) Tj 5.4 0 Td (l) Tj 5.4 0 Td (l) Tj 8 0 Td (H) Tj 5 -1.5 Td (2) Tj ET q 1 0 0 1 0 -20 cm BT /F1 10 Tf 1 0 0 1 0 700 Tm (Next) Tj ET Q';
+    expect(await extractPdfText(pdf(content, font))).toBe('Cell H2\nNext');
+  });
+
   it('returns nothing for a file without text and rejects encrypted files', async () => {
     expect(await extractPdfText(pdf('0 0 10 10 re f', simpleFont))).toBe('');
     const encrypted = Uint8Array.from(Buffer.from('%PDF-1.4 trailer << /Encrypt 9 0 R >>'));

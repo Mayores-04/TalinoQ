@@ -148,6 +148,7 @@ async function openPdf(bytes) {
           fontCache.set(number, {
             isComposite: /\/Subtype\s*\/Type0\b/.test(body),
             map: toUnicode ? parseCMap(await decodeObject(toUnicode)) : null,
+            getWidth: readGlyphWidths(body, resolveBody),
           });
         }
 
@@ -302,12 +303,81 @@ function skipLiteral(value, from) {
   return value.length;
 }
 
+/**
+ * Returns a lookup from character code to glyph width in ems, or null when the font does not say
+ * (the built-in PDF fonts can leave their widths out).
+ */
+function readGlyphWidths(body, resolveBody) {
+  const numbers = (value) => (value.match(/[-+]?(?:\d+\.?\d*|\.\d+)/g) ?? []).map(Number);
+
+  if (/\/Subtype\s*\/Type0\b/.test(body)) {
+    const list = resolveBody(readValue(body, 'DescendantFonts'));
+    const descendant = resolveBody(list.replace(/^\s*\[|\]\s*$/g, ''));
+    const defaultWidth = Number.parseFloat(resolveBody(readValue(descendant, 'DW'))) || 1000;
+    const widths = new Map();
+    const source = resolveBody(readValue(descendant, 'W')).replace(/^\s*\[/, '');
+
+    // Entries are either "first [w1 w2 ...]" or "first last width".
+    for (const entry of source.matchAll(/(\d+)\s*\[([^\]]*)\]|(\d+)\s+(\d+)\s+([-+]?[\d.]+)/g)) {
+      if (entry[1] !== undefined) {
+        numbers(entry[2]).forEach((width, offset) => widths.set(Number(entry[1]) + offset, width));
+      } else {
+        const last = Math.min(Number(entry[4]), 0xffff);
+        for (let code = Number(entry[3]); code <= last; code += 1) {
+          widths.set(code, Number(entry[5]));
+        }
+      }
+    }
+
+    return descendant ? (code) => (widths.get(code) ?? defaultWidth) / 1000 : null;
+  }
+
+  const widths = numbers(resolveBody(readValue(body, 'Widths')));
+  if (widths.length === 0) {
+    return null;
+  }
+
+  const firstCode = Number.parseInt(resolveBody(readValue(body, 'FirstChar')), 10) || 0;
+  // Type 3 fonts choose their own units.
+  const unit = numbers(resolveBody(readValue(body, 'FontMatrix')))[0] || 0.001;
+  return (code) => (widths[code - firstCode] ?? 500) * unit;
+}
+
+function multiply(left, right) {
+  return [
+    left[0] * right[0] + left[1] * right[2],
+    left[0] * right[1] + left[1] * right[3],
+    left[2] * right[0] + left[3] * right[2],
+    left[2] * right[1] + left[3] * right[3],
+    left[4] * right[0] + left[5] * right[2] + right[4],
+    left[4] * right[1] + left[5] * right[3] + right[5],
+  ];
+}
+
+const IDENTITY = [1, 0, 0, 1, 0, 0];
+// Gaps between words are rarely under 0.2 em, while kerning and letter spacing stay below this.
+const WORD_GAP = 0.17;
+const LINE_GAP = 0.35;
+
 function readContentStream(content, fonts) {
   let output = '';
   let operands = [];
-  let font = null;
-  let lineY = null;
   let index = 0;
+  let state = {
+    ctm: IDENTITY,
+    font: null,
+    size: 1,
+    charSpace: 0,
+    wordSpace: 0,
+    scale: 1,
+    leading: 0,
+  };
+  const savedStates = [];
+  let textMatrix = IDENTITY;
+  let lineMatrix = IDENTITY;
+  // Where the last text ended on the page, and whether its glyph widths were known.
+  let lastEnd = null;
+  let hasMoved = false;
 
   const breakLine = () => {
     if (output && !output.endsWith('\n')) output += '\n';
@@ -315,8 +385,52 @@ function readContentStream(content, fonts) {
   const addSpace = () => {
     if (output && !/\s$/.test(output)) output += ' ';
   };
+  const advance = (distance) => {
+    textMatrix = multiply([1, 0, 0, 1, distance, 0], textMatrix);
+  };
+  const moveLine = (x, y) => {
+    lineMatrix = multiply([1, 0, 0, 1, x, y], lineMatrix);
+    textMatrix = lineMatrix;
+    hasMoved = true;
+  };
+  const separateFromLastText = () => {
+    if (!lastEnd) {
+      return;
+    }
+
+    const [a, b, c, d, x, y] = multiply(textMatrix, state.ctm);
+    const baseline = Math.hypot(a, b) || 1;
+    const em = Math.abs(state.size) * (Math.hypot(c, d) || 1) || 1;
+    const moveX = x - lastEnd.x;
+    const moveY = y - lastEnd.y;
+    const along = (moveX * a + moveY * b) / baseline / em;
+    const across = (moveY * a - moveX * b) / baseline / em;
+
+    if (Math.abs(across) > LINE_GAP) breakLine();
+    else if (lastEnd.isExact ? along > WORD_GAP || along < -0.5 : hasMoved) addSpace();
+  };
   const show = (operand) => {
-    if (operand?.type === 'string') output += decodeWithFont(operand.value, font);
+    if (operand?.type !== 'string' || !operand.value) {
+      return;
+    }
+
+    const { font, size, charSpace, wordSpace, scale } = state;
+    separateFromLastText();
+    output += decodeWithFont(operand.value, font);
+
+    for (const code of readCodes(operand.value, font)) {
+      const isSpace = code === 32 && !font?.isComposite;
+      const width = (font?.getWidth?.(code) ?? 0.5) * size;
+      advance((width + charSpace + (isSpace ? wordSpace : 0)) * scale);
+    }
+
+    const end = multiply(textMatrix, state.ctm);
+    lastEnd = { x: end[4], y: end[5], isExact: Boolean(font?.getWidth) };
+    hasMoved = false;
+  };
+  const nextLine = () => {
+    if (state.leading === 0) breakLine();
+    moveLine(0, -state.leading);
   };
 
   while (index < content.length) {
@@ -360,31 +474,57 @@ function readContentStream(content, fonts) {
       }
 
       const last = operands.at(-1);
-      if (token === 'Tf') {
-        font = fonts.get(operands.at(-2)?.value) ?? null;
+      const number = (position) => operands.at(position)?.value ?? 0;
+      const matrix = () => operands.slice(-6).map((operand) => Number(operand.value) || 0);
+
+      if (token === 'q') {
+        savedStates.push({ ...state });
+      } else if (token === 'Q') {
+        state = savedStates.pop() ?? state;
+      } else if (token === 'cm' && operands.length >= 6) {
+        state.ctm = multiply(matrix(), state.ctm);
+      } else if (token === 'BT') {
+        textMatrix = IDENTITY;
+        lineMatrix = IDENTITY;
+        hasMoved = true;
+      } else if (token === 'Tf') {
+        state.font = fonts.get(operands.at(-2)?.value) ?? null;
+        state.size = number(-1);
+      } else if (token === 'Tc') {
+        state.charSpace = number(-1);
+      } else if (token === 'Tw') {
+        state.wordSpace = number(-1);
+      } else if (token === 'Tz') {
+        state.scale = number(-1) / 100 || 1;
+      } else if (token === 'TL') {
+        state.leading = number(-1);
       } else if (token === 'Tj') {
         show(last);
       } else if (token === "'" || token === '"') {
-        breakLine();
+        if (token === '"') {
+          state.wordSpace = number(-3);
+          state.charSpace = number(-2);
+        }
+        nextLine();
         show(last);
       } else if (token === 'TJ') {
         for (const item of last?.type === 'array' ? last.value : []) {
-          // Large negative adjustments are how most generators draw the gap between words.
-          if (item.type === 'number' && item.value < -180) addSpace();
-          else show(item);
+          if (item.type === 'number') {
+            advance((-item.value / 1000) * state.size * state.scale);
+            if (item.value < -180) hasMoved = true;
+          } else {
+            show(item);
+          }
         }
       } else if (token === 'Td' || token === 'TD') {
-        if (Math.abs(last?.value ?? 0) > 0.5) breakLine();
-        else if ((operands.at(-2)?.value ?? 0) > 0) addSpace();
+        if (token === 'TD') state.leading = -number(-1);
+        moveLine(number(-2), number(-1));
       } else if (token === 'T*') {
-        breakLine();
-      } else if (token === 'Tm') {
-        const y = last?.value ?? 0;
-        if (lineY !== null && Math.abs(y - lineY) > 0.5) breakLine();
-        else addSpace();
-        lineY = y;
-      } else if (token === 'ET') {
-        addSpace();
+        nextLine();
+      } else if (token === 'Tm' && operands.length >= 6) {
+        lineMatrix = matrix();
+        textMatrix = lineMatrix;
+        hasMoved = true;
       } else if (token === 'BI') {
         // Skip inline image data.
         const end = content.indexOf('EI', index);
@@ -396,6 +536,18 @@ function readContentStream(content, fonts) {
   }
 
   return output;
+}
+
+function readCodes(value, font) {
+  if (!font?.isComposite) {
+    return Array.from(value, (char) => char.charCodeAt(0));
+  }
+
+  const codes = [];
+  for (let index = 0; index < value.length; index += 2) {
+    codes.push(value.charCodeAt(index) * 256 + (value.charCodeAt(index + 1) || 0));
+  }
+  return codes;
 }
 
 function decodeWithFont(value, font) {
