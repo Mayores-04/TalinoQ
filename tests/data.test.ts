@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { resolveNextRoute } from '@/app/controllers/authFlowController';
+import { isSimilarAnswer } from '@/lib/answerMatching';
+import { buildAppNotifications } from '@/lib/appNotifications';
+import { getAuthErrorMessage } from '@/lib/authErrors';
+import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
+import {
+  getAvailableTitle,
+  getCorrectAnswer,
+  getEnumerationAnswers,
+  MAX_REVIEWER_ITEMS,
+  parseReviewerQuestions,
+} from '@/lib/reviewerQuestions';
+import type { ReviewerRecord } from '@/lib/reviewers';
+import { buildCalculatedStudyContext, buildStudyAnalytics } from '@/lib/studyAnalytics';
+
+function reviewer(overrides: Partial<ReviewerRecord>): ReviewerRecord {
+  return {
+    id: 'r1',
+    ownerId: 'u1',
+    title: 'Biology Reviewer',
+    normalizedTitle: 'biology reviewer',
+    subject: 'Biology',
+    category: 'Midterm Prep',
+    difficulty: 'Medium',
+    status: 'Ready',
+    estimatedItems: 10,
+    masteryScore: 0,
+    questionCounts: [],
+    sourceMaterialIds: [],
+    tags: [],
+    generatedQuestions: [],
+    exportSettings: {
+      format: 'PDF',
+      includeAnswers: true,
+      includeExplanations: true,
+      includeHeader: true,
+      theme: 'Modern Academic',
+    },
+    ...overrides,
+  };
+}
+
+describe('sanitizeForFirestore', () => {
+  it('drops undefined but keeps sentinels and other class instances', () => {
+    class Sentinel {}
+    const sentinel = new Sentinel();
+    const result = sanitizeForFirestore({
+      a: undefined,
+      b: sentinel,
+      c: { d: undefined, e: null },
+      f: [1, undefined, 2],
+    });
+
+    expect(result).toEqual({ b: sentinel, c: { e: null }, f: [1, 2] });
+    expect((result as { b: unknown }).b).toBe(sentinel);
+  });
+});
+
+describe('isSimilarAnswer', () => {
+  it.each([
+    ['Mitochondria', 'mitochondria', true],
+    ['It is the mitochondria.', 'Mitochondria', true],
+    ['José Rizal', 'Jose Rizal', true],
+    ['m', 'Mitochondria', false],
+    ['', 'Mitochondria', false],
+    ['anything', '', false],
+    ['cat', 'concatenate', false],
+    ['the first newton law', "Newton's First Law of Motion", true],
+    ['ribosome', 'Mitochondria', false],
+    ['4', '4', true],
+    ['14', '4', false],
+  ])('%s vs %s is %s', (answer, expected, result) => {
+    expect(isSimilarAnswer(answer, expected)).toBe(result);
+  });
+});
+
+describe('parseReviewerQuestions', () => {
+  it('reads multiple choice and identification items and ignores surrounding text', () => {
+    const questions = parseReviewerQuestions(
+      `Here you go: ${JSON.stringify({
+        questions: [
+          { type: 'multiple-choice', prompt: '2+2?', options: ['3', '4'], answer: '4' },
+          { type: 'identification', prompt: 'Powerhouse?', answer: 'Mitochondria' },
+          { type: 'enumeration', prompt: 'States?', answer: 'Solid, liquid, gas' },
+        ],
+      })}`
+    );
+
+    expect(questions.map(getCorrectAnswer)).toEqual(['4', 'Mitochondria', 'Solid, liquid, gas']);
+    expect(getEnumerationAnswers(questions[2])).toEqual(['Solid', 'liquid', 'gas']);
+    expect(getEnumerationAnswers(questions[1])).toEqual([]);
+  });
+
+  it('skips items that cannot be graded', () => {
+    const questions = parseReviewerQuestions(
+      JSON.stringify({
+        questions: [
+          { prompt: 'No correct option', options: ['a', 'b'], answer: 'c' },
+          { prompt: 'No answer' },
+          { prompt: 'Good', answer: 'yes' },
+        ],
+      })
+    );
+    expect(questions).toHaveLength(1);
+  });
+
+  it('throws instead of inventing questions, and caps the total', () => {
+    expect(() => parseReviewerQuestions('Sorry, I cannot help.')).toThrow(/no usable/);
+    expect(() => parseReviewerQuestions('{"questions":[{"prompt":"cut off')).toThrow(/no usable/);
+    const many = Array.from({ length: 30 }, (_, i) => ({ prompt: `Q${i}`, answer: 'a' }));
+    expect(parseReviewerQuestions(JSON.stringify({ questions: many }))).toHaveLength(
+      MAX_REVIEWER_ITEMS
+    );
+  });
+});
+
+describe('study analytics', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 5, 10, 7, 0));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('reports no streak and no weak subjects for a new user', () => {
+    const analytics = buildStudyAnalytics([]);
+    expect(analytics.studyStreak).toBe(0);
+    expect(analytics.examReadiness).toBe(0);
+  });
+
+  it('does not treat unstudied reviewers as weak', () => {
+    const analytics = buildStudyAnalytics([reviewer({})]);
+    expect(analytics.weakSubjects).toEqual([]);
+    expect(analytics.studiedCount).toBe(0);
+  });
+
+  it('averages only studied reviewers', () => {
+    const analytics = buildStudyAnalytics([
+      reviewer({ masteryScore: 60, lastQuizScore: 60, lastQuizTotal: 10 }),
+      reviewer({ id: 'r2' }),
+    ]);
+    expect(analytics.examReadiness).toBe(60);
+    expect(analytics.weakSubjects).toHaveLength(1);
+    expect(analytics.questionsAnswered).toBe(10);
+  });
+
+  it('counts streak days on the local calendar', () => {
+    const early = new Date(2026, 5, 10, 1, 0).toISOString();
+    const lateYesterday = new Date(2026, 5, 9, 23, 30).toISOString();
+    expect(
+      buildStudyAnalytics([reviewer({ lastStudiedAt: early, updatedAt: lateYesterday })])
+        .studyStreak
+    ).toBe(2);
+  });
+
+  it('keeps the streak alive until today ends, then resets it', () => {
+    const at = (day: number) => reviewer({ updatedAt: new Date(2026, 5, day, 12).toISOString() });
+    expect(buildStudyAnalytics([at(9)]).studyStreak).toBe(1);
+    expect(buildStudyAnalytics([at(8)]).studyStreak).toBe(0);
+  });
+
+  it('gives the weak-area alert the same ID on every recalculation', () => {
+    const reviewers = [
+      reviewer({
+        masteryScore: 40,
+        lastQuizScore: 40,
+        lastQuizTotal: 5,
+        lastStudiedAt: new Date(2026, 5, 10, 6).toISOString(),
+      }),
+    ];
+    const insightIds = () =>
+      buildAppNotifications({
+        chats: [],
+        libraries: [],
+        materials: [],
+        reviewers,
+        studyContext: buildCalculatedStudyContext(reviewers),
+      })
+        .notifications.map((item) => item.id)
+        .filter((id) => id.startsWith('insight-'));
+    const first = insightIds();
+    vi.advanceTimersByTime(60_000);
+    expect(first).toHaveLength(1);
+    expect(insightIds()).toEqual(first);
+  });
+});
+
+describe('resolveNextRoute', () => {
+  const base = { hasSeenOnboarding: true, isAuthenticated: false, isReady: true } as const;
+
+  it('leaves onboarding once it is completed', () => {
+    expect(resolveNextRoute({ ...base, route: 'onboarding' })).toBe('login');
+    expect(resolveNextRoute({ ...base, route: 'onboarding', isAuthenticated: true })).toBe('home');
+    expect(resolveNextRoute({ ...base, route: 'onboarding', hasSeenOnboarding: false })).toBeNull();
+  });
+
+  it('waits on the splash until the session is known', () => {
+    expect(resolveNextRoute({ ...base, route: 'splash', isReady: false })).toBeNull();
+  });
+
+  it('protects signed-in screens', () => {
+    expect(resolveNextRoute({ ...base, route: 'profile' })).toBe('login');
+  });
+});
+
+describe('getAuthErrorMessage', () => {
+  it('hides raw Firebase codes', () => {
+    const error = Object.assign(new Error('Firebase: Error (auth/invalid-credential).'), {
+      code: 'auth/invalid-credential',
+    });
+    expect(getAuthErrorMessage(error, 'fallback')).toBe('Incorrect email or password.');
+    expect(getAuthErrorMessage({ code: 'auth/other' }, 'fallback')).toBe('fallback');
+  });
+});
+
+describe('getAvailableTitle', () => {
+  it('numbers a title that is already used, ignoring case', () => {
+    expect(getAvailableTitle('Biology Reviewer', [])).toBe('Biology Reviewer');
+    expect(getAvailableTitle('Biology Reviewer', ['biology reviewer', 'Biology Reviewer 2'])).toBe(
+      'Biology Reviewer 3'
+    );
+  });
+});
