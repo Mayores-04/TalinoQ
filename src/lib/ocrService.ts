@@ -1,8 +1,9 @@
-import * as FileSystem from 'expo-file-system';
 import TextRecognition from '@react-native-ml-kit/text-recognition';
 import JSZip from 'jszip';
+import { NativeModules, Platform } from 'react-native';
 
 import type { MaterialSourceType } from '@/lib/learningMaterials';
+import { readFileAsBase64 } from '@/lib/localFiles';
 
 export type OcrResult = {
   text: string;
@@ -42,6 +43,15 @@ export async function extractTextFromFile(input: {
 }
 
 export async function extractTextFromImage(uri: string): Promise<OcrResult> {
+  if (Platform.OS === 'web' || !NativeModules.TextRecognition) {
+    return {
+      text: '',
+      sourceType: 'image',
+      warning:
+        'Image saved. Reading text from images needs the installed TalinoQ app, not Expo Go or the web version.',
+    };
+  }
+
   try {
     const result = await TextRecognition.recognize(uri);
     const text = normalizeText(result?.text ?? '');
@@ -65,9 +75,7 @@ export async function extractTextFromImage(uri: string): Promise<OcrResult> {
 
 export async function extractTextFromDocx(uri: string): Promise<OcrResult> {
   try {
-    const data = await FileSystem.readAsStringAsync(uri, {
-      encoding: 'base64',
-    });
+    const data = await readFileAsBase64(uri);
     const zip = await JSZip.loadAsync(data, { base64: true });
     const documentXml = await zip.file('word/document.xml')?.async('string');
 
@@ -122,22 +130,29 @@ function detectSourceType(fileName: string, mimeType?: string): MaterialSourceTy
 }
 
 function stripDocxXml(xml: string) {
-  const textNodes = Array.from(xml.matchAll(/<w:t[^>]*>(.*?)<\/w:t>/g)).map((match) =>
-    decodeXmlEntities(match[1] ?? '')
-  );
-
-  return textNodes.join(' ');
+  // Word splits words across runs, so only paragraphs, breaks and tabs may add whitespace.
+  return Array.from(
+    xml.matchAll(/<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>|<\/w:p>|<w:br\b[^>]*>|<w:tab\/>/g)
+  )
+    .map((match) => {
+      if (match[1] !== undefined) return decodeXmlEntities(match[1]);
+      return match[0] === '<w:tab/>' ? ' ' : '\n';
+    })
+    .join('');
 }
 
 function decodeXmlEntities(value: string) {
   return value
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'");
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
 }
 
 function normalizeText(value: string) {
-  return value.replace(/\s+/g, ' ').trim();
+  return value
+    .replace(/[^\S\n]+/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
 }

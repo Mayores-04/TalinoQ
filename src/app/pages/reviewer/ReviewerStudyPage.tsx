@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -20,17 +19,18 @@ import {
   ListChecks,
   PenLine,
   RotateCcw,
-  Trophy,
   WifiOff,
   XCircle,
 } from 'lucide-react-native';
 
 import {
-  buildFallbackReviewerQuestions,
   updateReviewerStudyProgress,
   type ReviewerQuestion,
   type ReviewerRecord,
 } from '@/lib/reviewers';
+import { isSimilarAnswer, normalizeAnswer } from '@/lib/answerMatching';
+import { getCorrectAnswer, getEnumerationAnswers, isMultipleChoice } from '@/lib/reviewerQuestions';
+import { showAlert } from '@/lib/dialogs';
 import { subscribeToNetworkStatus } from '@/lib/networkService';
 import { notifyNotificationRead } from '@/hooks/useLiveNotifications';
 import {
@@ -79,17 +79,14 @@ export function ReviewerStudyPage({
   onBack,
   reviewer,
 }: ReviewerStudyPageProps) {
-  const questions = useMemo(
-    () =>
-      reviewer.generatedQuestions.length > 0
-        ? reviewer.generatedQuestions
-        : buildFallbackReviewerQuestions({
-            difficulty: reviewer.difficulty,
-            subject: reviewer.subject,
-          }),
-    [reviewer]
+  const questions = reviewer.generatedQuestions;
+  const availableTabs = useMemo(
+    () => modeTabs.filter((tab) => getModeQuestions(questions, tab.mode).length > 0),
+    [questions]
   );
-  const [mode, setMode] = useState<ReviewerStudyMode>(initialMode);
+  const [mode, setMode] = useState<ReviewerStudyMode>(() =>
+    getModeQuestions(questions, initialMode).length > 0 ? initialMode : 'typed'
+  );
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedOptionId, setSelectedOptionId] = useState<string | null>(null);
   const [typedAnswer, setTypedAnswer] = useState('');
@@ -114,13 +111,12 @@ export function ReviewerStudyPage({
     () =>
       sessionQuestionIds
         ? questions.filter((question) => sessionQuestionIds.includes(question.id))
-        : questions,
-    [questions, sessionQuestionIds]
+        : getModeQuestions(questions, mode),
+    [mode, questions, sessionQuestionIds]
   );
   const activeQuestion = activeQuestions[Math.min(currentIndex, activeQuestions.length - 1)];
   const progressPercent =
     activeQuestions.length > 0 ? ((currentIndex + 1) / activeQuestions.length) * 100 : 0;
-  const currentResult = activeQuestion ? answerResults[activeQuestion.id] : null;
 
   const switchMode = (nextMode: ReviewerStudyMode) => {
     setMode(nextMode);
@@ -130,19 +126,19 @@ export function ReviewerStudyPage({
     setEssayAnswer('');
     setEnumerationAnswers(['', '', '']);
     setCardFlipped(false);
+    setKnownCards({});
+    setAnswerResults({});
     setSessionQuestionIds(null);
   };
 
   const saveProgress = async (results: AnswerResult[], completedMode: ReviewerStudyMode) => {
-    if (results.length === 0) {
+    // Retrying only the missed items, or an estimated essay score, must not replace the real score.
+    if (results.length === 0 || sessionQuestionIds || completedMode === 'essay') {
       return;
     }
 
     const correct = results.filter((result) => result.isCorrect).length;
-    const score =
-      completedMode === 'essay'
-        ? Math.round(results.reduce((total, result) => total + result.score, 0) / results.length)
-        : Math.round((correct / results.length) * 100);
+    const score = Math.round((correct / results.length) * 100);
 
     setSavingProgress(true);
     try {
@@ -152,7 +148,7 @@ export function ReviewerStudyPage({
         total: results.length,
       });
     } catch (error) {
-      Alert.alert(
+      showAlert(
         'Progress not saved',
         error instanceof Error ? error.message : 'Your answers stayed on this device for now.'
       );
@@ -215,7 +211,7 @@ export function ReviewerStudyPage({
     }
 
     const correctAnswer = getCorrectAnswer(activeQuestion);
-    const isCorrect = isSimilarAnswer(typedAnswer, correctAnswer, activeQuestion.concept);
+    const isCorrect = isSimilarAnswer(typedAnswer, correctAnswer);
     const nextResults = {
       ...answerResults,
       [activeQuestion.id]: {
@@ -224,7 +220,7 @@ export function ReviewerStudyPage({
         mode,
         question: activeQuestion,
         response: typedAnswer.trim(),
-        score: isCorrect ? 100 : 45,
+        score: isCorrect ? 100 : 0,
       },
     };
 
@@ -240,7 +236,7 @@ export function ReviewerStudyPage({
     const expectedAnswers = getEnumerationAnswers(activeQuestion);
     const joinedAnswer = enumerationAnswers.filter((answer) => answer.trim()).join(', ');
     const matched = expectedAnswers.filter((expected) =>
-      enumerationAnswers.some((answer) => isSimilarAnswer(answer, expected, activeQuestion.concept))
+      enumerationAnswers.some((answer) => isSimilarAnswer(answer, expected))
     ).length;
     const score = Math.round((matched / Math.max(1, expectedAnswers.length)) * 100);
     const nextResults = {
@@ -261,7 +257,7 @@ export function ReviewerStudyPage({
 
   const submitEssay = async () => {
     if (!activeQuestion || essayAnswer.trim().length < 40) {
-      Alert.alert('Add more detail', 'Write at least a few complete sentences before submitting.');
+      showAlert('Add more detail', 'Write at least a few complete sentences before submitting.');
       return;
     }
 
@@ -269,7 +265,7 @@ export function ReviewerStudyPage({
     const nextResults = {
       ...answerResults,
       [activeQuestion.id]: {
-        correctAnswer: activeQuestion.explanation,
+        correctAnswer: activeQuestion.explanation || getCorrectAnswer(activeQuestion),
         isCorrect: score >= 70,
         mode,
         question: activeQuestion,
@@ -283,7 +279,7 @@ export function ReviewerStudyPage({
   };
 
   const markCard = async (known: boolean) => {
-    if (!activeQuestion) {
+    if (!activeQuestion && mode !== 'review') {
       return;
     }
 
@@ -319,22 +315,23 @@ export function ReviewerStudyPage({
     );
 
     if (weakQuestionIds.size === 0) {
-      switchMode('quiz');
       return;
     }
 
     setAnswerResults({});
+    setKnownCards({});
+    setCardFlipped(false);
     setSessionQuestionIds(
       questions
         .filter((question) => weakQuestionIds.has(question.id))
         .map((question) => question.id)
     );
     setCurrentIndex(0);
-    setMode('quiz');
+    setMode(resultsMode);
     resetQuestionInput();
   };
 
-  if (!activeQuestion) {
+  if (!activeQuestion && mode !== 'review') {
     return (
       <SafeAreaView style={styles.safeArea}>
         <EmptyReviewerState onBack={onBack} />
@@ -391,7 +388,7 @@ export function ReviewerStudyPage({
             style={styles.modeScroll}
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.modeRow}>
-            {modeTabs.map((tab) => {
+            {availableTabs.map((tab) => {
               const Icon = tab.icon;
               const active = mode === tab.mode;
               return (
@@ -431,6 +428,8 @@ export function ReviewerStudyPage({
           onBack={onBack}
           onRetry={retryWeakQuestions}
           onStudyAgain={() => switchMode('flashcards')}
+          isEstimate={resultsMode === 'essay'}
+          isRetry={sessionQuestionIds !== null}
           results={resultList}
           scorePercent={scorePercent}
           total={resultList.length}
@@ -439,7 +438,6 @@ export function ReviewerStudyPage({
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {mode === 'quiz' ? (
             <MultipleChoiceCard
-              currentResult={currentResult}
               onSelect={setSelectedOptionId}
               onSubmit={submitMultipleChoice}
               question={activeQuestion}
@@ -489,13 +487,11 @@ export function ReviewerStudyPage({
 }
 
 function MultipleChoiceCard({
-  currentResult,
   onSelect,
   onSubmit,
   question,
   selectedOptionId,
 }: {
-  currentResult: AnswerResult | null;
   onSelect: (optionId: string) => void;
   onSubmit: () => void;
   question: ReviewerQuestion;
@@ -527,8 +523,6 @@ function MultipleChoiceCard({
           );
         })}
       </View>
-
-      {currentResult ? <HintCard question={question} /> : null}
 
       <TouchableOpacity
         activeOpacity={0.88}
@@ -586,7 +580,7 @@ function EnumerationCard({
   onSubmit: () => void;
   question: ReviewerQuestion;
 }) {
-  const expectedCount = Math.max(3, Math.min(5, getEnumerationAnswers(question).length));
+  const expectedCount = getEnumerationAnswers(question).length;
   const visibleAnswers = Array.from({ length: expectedCount }, (_, index) => answers[index] ?? '');
 
   return (
@@ -641,6 +635,7 @@ function EssayCard({
       <Text style={styles.questionEyebrow}>ESSAY ASSESSMENT</Text>
       <Text style={styles.questionTitle}>Discuss this topic: {question.concept}</Text>
       <TextInput
+        maxLength={2000}
         multiline
         onChangeText={onChangeAnswer}
         placeholder="Begin your essay here..."
@@ -673,9 +668,6 @@ function FlashcardView({
   onMark: (known: boolean) => void;
   question: ReviewerQuestion;
 }) {
-  const front = getFlashcardFront(question);
-  const back = getFlashcardBack(question);
-
   return (
     <View>
       <TouchableOpacity activeOpacity={0.9} onPress={onFlip} style={styles.flashcard}>
@@ -685,9 +677,11 @@ function FlashcardView({
         </View>
         <View style={styles.flashcardBody}>
           <Text style={flipped ? styles.flashcardAnswer : styles.flashcardTitle}>
-            {flipped ? back.answer : front}
+            {flipped ? getCorrectAnswer(question) : question.prompt}
           </Text>
-          {flipped ? <Text style={styles.flashcardExplanation}>{back.explanation}</Text> : null}
+          {flipped && question.explanation ? (
+            <Text style={styles.flashcardExplanation}>{question.explanation}</Text>
+          ) : null}
         </View>
         <Text style={styles.flashcardSubtitle}>
           {flipped ? 'Tap to see the prompt again' : 'Tap to reveal the answer'}
@@ -725,6 +719,8 @@ function FlashcardView({
 
 function ResultsView({
   correctCount,
+  isEstimate,
+  isRetry,
   onBack,
   onRetry,
   onStudyAgain,
@@ -733,6 +729,8 @@ function ResultsView({
   total,
 }: {
   correctCount: number;
+  isEstimate: boolean;
+  isRetry: boolean;
   onBack: () => void;
   onRetry: () => void;
   onStudyAgain: () => void;
@@ -749,16 +747,25 @@ function ResultsView({
       <View style={styles.scoreCard}>
         <View style={styles.scoreRing}>
           <Text style={styles.scoreValue}>{scorePercent}%</Text>
-          <Text style={styles.scoreLabel}>{scorePercent >= 85 ? 'EXPERT' : 'READY'}</Text>
+          <Text style={styles.scoreLabel}>
+            {scorePercent >= 85 ? 'EXPERT' : scorePercent >= 60 ? 'GOOD' : 'KEEP GOING'}
+          </Text>
         </View>
         <Text style={styles.resultsTitle}>
           {scorePercent >= 85 ? 'Effortless Mastery!' : 'Review Run Complete'}
         </Text>
         <Text style={styles.resultsText}>
           {scorePercent >= 85
-            ? 'You are outperforming this reviewer. Keep the momentum.'
-            : 'Your weak topics are ready for another focused pass.'}
+            ? 'You know this reviewer well. Keep the momentum.'
+            : 'Go over the answers below, then retry the ones you missed.'}
         </Text>
+        {isEstimate || isRetry ? (
+          <Text style={styles.resultsText}>
+            {isEstimate
+              ? 'Essay scores are estimates based on length and key terms, so they do not change your mastery score.'
+              : 'Retries are practice only and do not change your mastery score.'}
+          </Text>
+        ) : null}
       </View>
 
       <View style={styles.resultStatsRow}>
@@ -792,6 +799,9 @@ function ResultsView({
             <Text style={styles.reviewQuestion}>{result.question.prompt}</Text>
             <Text style={styles.reviewAnswer}>Your answer: {result.response || 'Skipped'}</Text>
             <Text style={styles.reviewCorrect}>Correct: {result.correctAnswer}</Text>
+            {result.question.explanation && result.question.explanation !== result.correctAnswer ? (
+              <Text style={styles.reviewAnswer}>{result.question.explanation}</Text>
+            ) : null}
           </View>
         ))}
       </View>
@@ -800,10 +810,12 @@ function ResultsView({
         <BookOpen size={17} color="#ffffff" />
         <Text style={styles.primaryButtonText}>Study Flashcards</Text>
       </TouchableOpacity>
-      <TouchableOpacity activeOpacity={0.88} onPress={onRetry} style={styles.secondaryButton}>
-        <RotateCcw size={17} color="#004f4c" />
-        <Text style={styles.secondaryButtonText}>Retry Weak Questions</Text>
-      </TouchableOpacity>
+      {correctCount < total ? (
+        <TouchableOpacity activeOpacity={0.88} onPress={onRetry} style={styles.secondaryButton}>
+          <RotateCcw size={17} color="#004f4c" />
+          <Text style={styles.secondaryButtonText}>Retry Weak Questions</Text>
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity activeOpacity={0.88} onPress={onBack} style={styles.textButton}>
         <Text style={styles.textButtonText}>Back to Reviewers</Text>
       </TouchableOpacity>
@@ -829,85 +841,16 @@ function EmptyReviewerState({ onBack }: { onBack: () => void }) {
   );
 }
 
-function HintCard({ question }: { question: ReviewerQuestion }) {
-  return (
-    <View style={styles.hintCard}>
-      <Trophy size={17} color="#007a80" />
-      <View style={styles.hintCopy}>
-        <Text style={styles.hintTitle}>AI Hint</Text>
-        <Text style={styles.hintText}>{question.explanation}</Text>
-      </View>
-    </View>
-  );
-}
-
-function getCorrectAnswer(question: ReviewerQuestion) {
-  return (
-    question.options.find((option) => option.isCorrect)?.label ??
-    question.options[0]?.label ??
-    question.concept
-  );
-}
-
-function getFlashcardFront(question: ReviewerQuestion) {
-  return question.concept && question.concept !== 'Core concept'
-    ? question.concept
-    : question.prompt;
-}
-
-function getFlashcardBack(question: ReviewerQuestion) {
-  return {
-    answer: getCorrectAnswer(question),
-    explanation: question.explanation,
-  };
-}
-
-function getEnumerationAnswers(question: ReviewerQuestion) {
-  const correctOptions = question.options
-    .filter((option) => option.isCorrect)
-    .map((option) => option.label);
-
-  if (correctOptions.length >= 2) {
-    return correctOptions.slice(0, 5);
+function getModeQuestions(questions: ReviewerQuestion[], mode: ReviewerStudyMode) {
+  if (mode === 'quiz') {
+    return questions.filter(isMultipleChoice);
   }
 
-  return Array.from(
-    new Set(
-      [question.concept, getCorrectAnswer(question), ...extractKeywords(question.explanation)]
-        .map((value) => value.trim())
-        .filter(Boolean)
-    )
-  ).slice(0, 5);
-}
-
-function normalizeAnswer(value: string) {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function isSimilarAnswer(answer: string, expected: string, concept: string) {
-  const normalizedAnswer = normalizeAnswer(answer);
-  const normalizedExpected = normalizeAnswer(expected);
-  const normalizedConcept = normalizeAnswer(concept);
-
-  if (!normalizedAnswer) {
-    return false;
+  if (mode === 'enumeration') {
+    return questions.filter((question) => getEnumerationAnswers(question).length > 0);
   }
 
-  if (
-    normalizedAnswer.includes(normalizedExpected) ||
-    normalizedExpected.includes(normalizedAnswer) ||
-    normalizedAnswer.includes(normalizedConcept)
-  ) {
-    return true;
-  }
-
-  const expectedTokens = normalizedExpected.split(' ').filter((token) => token.length > 3);
-  const matchedTokens = expectedTokens.filter((token) => normalizedAnswer.includes(token)).length;
-  return expectedTokens.length > 0 && matchedTokens / expectedTokens.length >= 0.55;
+  return questions;
 }
 
 function extractKeywords(value: string) {
@@ -941,7 +884,7 @@ function scoreEssay(answer: string, question: ReviewerQuestion) {
     question.concept,
     getCorrectAnswer(question),
     ...extractKeywords(question.explanation),
-  ];
+  ].filter((keyword) => normalizeAnswer(keyword));
   const matchedKeywords = keywords.filter((keyword) =>
     normalizeAnswer(answer).includes(normalizeAnswer(keyword))
   ).length;
@@ -1169,29 +1112,6 @@ const styles = StyleSheet.create({
   optionTextActive: {
     color: '#004f4c',
   },
-  hintCard: {
-    backgroundColor: '#dff8ff',
-    borderRadius: 12,
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
-    padding: 13,
-  },
-  hintCopy: {
-    flex: 1,
-  },
-  hintTitle: {
-    color: '#004f4c',
-    fontSize: 13,
-    fontWeight: '900',
-  },
-  hintText: {
-    color: '#0f5a65',
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 17,
-    marginTop: 3,
-  },
   answerInput: {
     backgroundColor: '#f8fbff',
     borderColor: '#5b8cff',
@@ -1343,9 +1263,9 @@ const styles = StyleSheet.create({
   },
   flashcardTitle: {
     color: '#004f4c',
-    fontSize: 28,
+    fontSize: 22,
     fontWeight: '900',
-    lineHeight: 34,
+    lineHeight: 30,
     textAlign: 'center',
   },
   flashcardAnswer: {

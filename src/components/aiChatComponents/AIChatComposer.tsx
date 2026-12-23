@@ -87,7 +87,7 @@ export function AIChatComposer({
           placeholder="Ask TalinoQ AI to explain, quiz, or create a reviewer..."
           placeholderTextColor="#8da0b3"
           multiline
-          maxLength={4000}
+          maxLength={8000}
           returnKeyType="send"
           style={styles.composer}
           textAlignVertical="center"

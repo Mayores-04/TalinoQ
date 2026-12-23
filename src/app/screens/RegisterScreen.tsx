@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
+import { getAuthErrorMessage } from '@/lib/authErrors';
 import { ArrowRight, LockKeyhole, Mail, ShieldCheck, User } from 'lucide-react-native';
 
 import { AuthShell } from '@/components/auth/AuthShell';
@@ -66,7 +67,7 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
       showSuccess('Account created. You can continue learning with TalinoQ.');
       onAuthenticated?.();
     } catch (error) {
-      showError(error instanceof Error ? error.message : 'Unable to create account right now.');
+      showError(getAuthErrorMessage(error, 'Unable to create account right now.'));
     } finally {
       setIsBusy(false);
     }
@@ -86,6 +87,8 @@ export function RegisterScreen({ onLogin, onAuthenticated }: RegisterScreenProps
     try {
       await signInWithGoogle();
       onAuthenticated?.();
+    } catch (error) {
+      showError(getAuthErrorMessage(error, 'Unable to sign in with Google.'));
     } finally {
       setIsBusy(false);
     }

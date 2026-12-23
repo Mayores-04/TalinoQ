@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDocs,
   increment,
@@ -17,6 +18,7 @@ import {
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
+import { sanitizeForFirestore } from '@/lib/firestoreSanitize';
 import type { MaterialPreview } from '@/lib/learningMaterials';
 
 export type AiChatMode = 'normal_chat' | 'creating_reviewer' | 'saving_material';
@@ -203,27 +205,6 @@ function readMessageType(value: unknown): AiChatMessageType {
   return 'text';
 }
 
-function sanitizeForFirestore(value: unknown): unknown {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (Array.isArray(value)) {
-    return value.map((v) => sanitizeForFirestore(v)).filter((v) => v !== undefined);
-  }
-
-  if (value && typeof value === 'object') {
-    const out: Record<string, unknown> = {};
-    Object.entries(value as Record<string, unknown>).forEach(([key, rawValue]) => {
-      const v = sanitizeForFirestore(rawValue);
-      if (v !== undefined) {
-        out[key] = v;
-      }
-    });
-    return out;
-  }
-
-  return value;
-}
-
 function titleFromMessage(message: string) {
   const cleaned = message
     .replace(/^create\s+(a\s+)?reviewer\s+(about|on|for)?\s*/i, '')
@@ -363,10 +344,11 @@ export function subscribeToAiChats(
 export async function fetchAiChatMessages(chatId: string) {
   const userId = getAiChatUserId();
   const snapshot = await getDocs(
-    query(aiMessagesCollection(userId, chatId), orderBy('createdAt', 'asc'), limit(120))
+    query(aiMessagesCollection(userId, chatId), orderBy('createdAt', 'desc'), limit(120))
   );
 
-  return snapshot.docs.map(mapMessage);
+  // Newest first keeps the latest messages of a long chat; flip them back for display.
+  return snapshot.docs.map(mapMessage).reverse();
 }
 
 export async function saveAiChatMessage(input: SaveAiChatMessageInput) {
@@ -459,12 +441,15 @@ export async function updateAiChatLinks(
 export async function deleteAiChat(chatId: string) {
   const userId = getAiChatUserId();
   const messages = await getDocs(aiMessagesCollection(userId, chatId));
-  const batch = writeBatch(firebaseDb!);
 
-  messages.docs.forEach((message) => batch.delete(message.ref));
-  batch.delete(doc(aiChatsCollection(userId), chatId));
+  // Firestore allows 500 writes per batch.
+  for (let index = 0; index < messages.docs.length; index += 450) {
+    const batch = writeBatch(firebaseDb!);
+    messages.docs.slice(index, index + 450).forEach((message) => batch.delete(message.ref));
+    await batch.commit();
+  }
 
-  await batch.commit();
+  await deleteDoc(doc(aiChatsCollection(userId), chatId));
 }
 
 export async function createEmptyAiChat() {
@@ -537,6 +522,19 @@ export async function updateAiChatMessageContent(
     },
     { merge: true }
   );
+}
+
+/** Replaces the placeholder saved while a file was uploading with the finished material. */
+export async function updateAiChatMessageAttachment(
+  chatId: string,
+  messageId: string,
+  material: MaterialPreview
+) {
+  const userId = getAiChatUserId();
+
+  await updateDoc(doc(aiMessagesCollection(userId, chatId), messageId), {
+    attachments: sanitizeForFirestore(attachmentFromMaterial(material)),
+  });
 }
 
 export async function updateAiChatLatestMessage(chatId: string, latestMessage: string) {

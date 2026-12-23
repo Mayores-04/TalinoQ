@@ -40,7 +40,7 @@ export function buildAppNotifications({
   studyContext,
 }: BuildAppNotificationsInput) {
   const notifications: AppNotification[] = [
-    ...buildInsightNotifications(studyContext),
+    ...buildInsightNotifications(studyContext, reviewers),
     ...libraries.map(buildLibraryNotification),
     ...materials.map(buildMaterialNotification),
     ...reviewers.map(buildReviewerNotification),
@@ -56,7 +56,9 @@ export function buildAppNotifications({
     notifications,
     unreadCount,
     summaryTitle:
-      unreadCount > 0 ? `${unreadCount} new study updates` : 'Your study updates are current',
+      unreadCount > 0
+        ? `${unreadCount} new study update${unreadCount === 1 ? '' : 's'}`
+        : 'Your study updates are current',
     summarySubtitle:
       notifications.length > 0
         ? 'Reviewers, materials, chats, and insights are synced from your real workspace data.'
@@ -64,24 +66,36 @@ export function buildAppNotifications({
   };
 }
 
-function buildInsightNotifications(studyContext: CalculatedStudyContext): AppNotification[] {
+function buildInsightNotifications(
+  studyContext: CalculatedStudyContext,
+  reviewers: ReviewerRecord[]
+): AppNotification[] {
   const weakSubjects = studyContext.analytics.weakSubjects.slice(0, 2);
 
   if (weakSubjects.length === 0) {
     return [];
   }
 
+  const names = weakSubjects.map((subject) => subject.name);
+  // Dated by the quiz that caused it, so the alert stays read until there is a new result.
+  const createdAt = reviewers
+    .filter((reviewer) => weakSubjects.some(({ id }) => id === reviewer.subject.toLowerCase()))
+    .map((reviewer) => reviewer.lastStudiedAt)
+    .filter((value): value is string => Boolean(value))
+    .sort()
+    .at(-1);
+
   return [
     {
-      id: `insight-${studyContext.calculatedAt}`,
+      id: `insight-${names.join('-')}-${createdAt ?? ''}`,
       kind: 'insight',
       title: 'Weak topic detected',
-      subtitle: `${weakSubjects.map((subject) => subject.name).join(', ')} still needs another pass.`,
-      timeLabel: 'Now',
+      subtitle: `${names.join(', ')} still ${names.length === 1 ? 'needs' : 'need'} another pass.`,
+      timeLabel: formatRelativeTime(createdAt),
       tone: '#ee845e',
       actionLabel: 'Review',
       targetRoute: 'progress',
-      createdAt: studyContext.calculatedAt,
+      createdAt,
       unread: true,
     },
   ];
@@ -125,7 +139,7 @@ function buildMaterialNotification(material: MaterialPreview): AppNotification {
     subtitle: material.libraryName
       ? `Saved to ${material.libraryName}`
       : 'Not yet assigned to a subject',
-    timeLabel: formatRelativeTime(material.remoteUrl ? undefined : material.previewUri),
+    timeLabel: formatRelativeTime(createdAt),
     tone:
       material.status === 'Failed'
         ? '#b42318'
@@ -135,7 +149,7 @@ function buildMaterialNotification(material: MaterialPreview): AppNotification {
     actionLabel: material.status === 'Failed' ? 'Retry' : 'Review',
     targetRoute: 'reviewers',
     createdAt,
-    unread: material.status !== 'Saved' || isRecent(createdAt),
+    unread: isRecent(createdAt),
   };
 }
 

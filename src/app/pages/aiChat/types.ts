@@ -3,6 +3,8 @@ import type { MaterialPreview } from '@/lib/learningMaterials';
 import type { ReviewerDifficulty } from '@/lib/reviewers';
 
 export type AIChatPageProps = {
+  /** Fills the message box, for example when a weak subject is opened from Progress. */
+  initialPrompt?: string;
   onBack?: () => void;
   onOpenHome?: () => void;
   onOpenReviewers?: () => void;
@@ -40,6 +42,7 @@ export type DraftReviewer = {
   topic: string;
   contentSource: ContentSource | null;
   sourceContent: string;
+  sourceMaterialId: string | null;
   format: ReviewerFormat | null;
   difficulty: ReviewerDifficulty | null;
 };

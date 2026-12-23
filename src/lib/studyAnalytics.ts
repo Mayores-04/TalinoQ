@@ -1,4 +1,4 @@
-import { type ReviewerRecord } from '@/lib/reviewers';
+import type { ReviewerRecord } from '@/lib/reviewers';
 
 export type SubjectAnalytics = {
   id: string;
@@ -7,6 +7,8 @@ export type SubjectAnalytics = {
   reviewerCount: number;
   itemCount: number;
   sourceCount: number;
+  studiedCount: number;
+  /** Average latest quiz score across studied reviewers. 0 when none were studied. */
   averageMastery: number;
   exportedCount: number;
   latestUpdatedAt?: string;
@@ -20,13 +22,14 @@ export type WeeklyActivityDay = {
 
 export type StudyAnalytics = {
   reviewerCount: number;
+  studiedCount: number;
   exportedCount: number;
   totalItems: number;
   totalQuestions: number;
   totalSources: number;
   examReadiness: number;
   studyStreak: number;
-  hoursLogged: number;
+  questionsAnswered: number;
   subjects: SubjectAnalytics[];
   weeklyActivity: WeeklyActivityDay[];
   weakSubjects: SubjectAnalytics[];
@@ -53,6 +56,10 @@ export type CalculatedStudyContext = {
 
 const dayLabels = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
+export function isStudied(reviewer: ReviewerRecord) {
+  return Boolean(reviewer.lastStudiedAt) || (reviewer.lastQuizTotal ?? 0) > 0;
+}
+
 export function buildStudyAnalytics(reviewers: ReviewerRecord[]): StudyAnalytics {
   const sortedReviewers = [...reviewers].sort(
     (left, right) =>
@@ -73,26 +80,32 @@ export function buildStudyAnalytics(reviewers: ReviewerRecord[]): StudyAnalytics
     0
   );
   const subjects = buildSubjectAnalytics(sortedReviewers);
+  const studiedSubjects = subjects.filter((subject) => subject.studiedCount > 0);
   const examReadiness =
-    subjects.length > 0
+    studiedSubjects.length > 0
       ? Math.round(
-          subjects.reduce((total, subject) => total + subject.averageMastery, 0) / subjects.length
+          studiedSubjects.reduce((total, subject) => total + subject.averageMastery, 0) /
+            studiedSubjects.length
         )
       : 0;
   const weeklyActivity = buildWeeklyActivity(sortedReviewers);
 
   return {
     reviewerCount,
+    studiedCount: sortedReviewers.filter(isStudied).length,
     exportedCount,
     totalItems,
     totalQuestions,
     totalSources,
     examReadiness,
     studyStreak: calculateStudyStreak(sortedReviewers),
-    hoursLogged: roundToOneDecimal(totalItems * 0.18 + totalQuestions * 0.08 + totalSources * 0.35),
+    questionsAnswered: sortedReviewers.reduce(
+      (total, reviewer) => total + (reviewer.lastQuizTotal ?? 0),
+      0
+    ),
     subjects,
     weeklyActivity,
-    weakSubjects: subjects
+    weakSubjects: studiedSubjects
       .filter((subject) => subject.averageMastery < 80)
       .sort((left, right) => left.averageMastery - right.averageMastery)
       .slice(0, 3),
@@ -124,7 +137,7 @@ export function buildCalculatedStudyContext(reviewers: ReviewerRecord[]): Calcul
   const analytics = buildStudyAnalytics(reviewers);
   const reviewerCompletion =
     analytics.reviewerCount > 0
-      ? Math.round((analytics.exportedCount / analytics.reviewerCount) * 100)
+      ? Math.round((analytics.studiedCount / analytics.reviewerCount) * 100)
       : 0;
   const focusAreas = buildFocusAreas(reviewers, analytics);
 
@@ -143,11 +156,11 @@ export function formatCalculatedStudyContextForAi(
 ) {
   const { analytics, focusAreas, reviewerCompletion, recommendedDifficulty } = context;
 
-  if (analytics.reviewerCount === 0) {
+  if (analytics.studiedCount === 0) {
     return [
       'Calculated TalinoQ study signals:',
-      '- No saved reviewer performance data yet.',
-      '- Treat this as a new-user flow. Ask for uploaded notes or a topic before giving a focused plan.',
+      '- No quiz results yet, so weak areas are unknown.',
+      '- Do not claim to know how the student performs.',
       userGoal ? `User goal: ${userGoal}` : null,
     ]
       .filter(Boolean)
@@ -171,9 +184,9 @@ export function formatCalculatedStudyContextForAi(
   return [
     'Calculated TalinoQ study signals:',
     `- Exam readiness: ${analytics.examReadiness}%`,
-    `- Reviewer completion: ${reviewerCompletion}%`,
+    `- Reviewers studied: ${reviewerCompletion}%`,
     `- Study streak: ${analytics.studyStreak} day${analytics.studyStreak === 1 ? '' : 's'}`,
-    `- Hours logged estimate: ${analytics.hoursLogged}h`,
+    `- Questions answered in latest sessions: ${analytics.questionsAnswered}`,
     `- Weak subjects: ${weakSubjects}`,
     `- Priority focus areas: ${focusSummary}`,
     `- Recommended AI difficulty: ${recommendedDifficulty}`,
@@ -218,6 +231,7 @@ function buildSubjectAnalytics(reviewers: ReviewerRecord[]) {
         reviewerCount: 0,
         itemCount: 0,
         sourceCount: 0,
+        studiedCount: 0,
         exportedCount: 0,
         averageMastery: 0,
         masteryTotal: 0,
@@ -228,7 +242,10 @@ function buildSubjectAnalytics(reviewers: ReviewerRecord[]) {
     current.itemCount += reviewer.estimatedItems;
     current.sourceCount += reviewer.sourceMaterialIds.length;
     current.exportedCount += reviewer.status === 'Exported' ? 1 : 0;
-    current.masteryTotal += reviewer.masteryScore;
+    if (isStudied(reviewer)) {
+      current.studiedCount += 1;
+      current.masteryTotal += reviewer.masteryScore;
+    }
 
     const reviewerUpdatedAt = reviewer.updatedAt ?? reviewer.createdAt;
     if (getTime(reviewerUpdatedAt) > getTime(current.latestUpdatedAt)) {
@@ -242,7 +259,7 @@ function buildSubjectAnalytics(reviewers: ReviewerRecord[]) {
   return Array.from(subjects.values())
     .map(({ masteryTotal, ...subject }) => ({
       ...subject,
-      averageMastery: Math.round(masteryTotal / Math.max(1, subject.reviewerCount)),
+      averageMastery: Math.round(masteryTotal / Math.max(1, subject.studiedCount)),
     }))
     .sort((left, right) => right.averageMastery - left.averageMastery);
 }
@@ -256,7 +273,8 @@ function buildFocusAreas(reviewers: ReviewerRecord[], analytics: StudyAnalytics)
 
   reviewers.forEach((reviewer) => {
     const subjectId = reviewer.subject.trim().toLowerCase();
-    const isWeakReviewer = reviewer.masteryScore < 80 || weakSubjectIds.has(subjectId);
+    const isWeakReviewer =
+      isStudied(reviewer) && (reviewer.masteryScore < 80 || weakSubjectIds.has(subjectId));
 
     if (!isWeakReviewer) {
       return;
@@ -304,15 +322,13 @@ function getRecommendedDifficulty(
   analytics: StudyAnalytics,
   focusAreas: CalculatedFocusArea[]
 ): 'Easy' | 'Medium' | 'Hard' {
-  if (analytics.reviewerCount === 0) {
+  if (analytics.studiedCount === 0) {
     return 'Medium';
   }
 
   const targetScore =
     focusAreas.length > 0
-      ? Math.round(
-          focusAreas.reduce((total, area) => total + area.score, 0) / focusAreas.length
-        )
+      ? Math.round(focusAreas.reduce((total, area) => total + area.score, 0) / focusAreas.length)
       : analytics.examReadiness;
 
   if (targetScore < 40) {
@@ -335,7 +351,7 @@ function buildWeeklyActivity(reviewers: ReviewerRecord[]) {
     date.setDate(startOfToday.getDate() - (6 - index));
 
     const reviewerCount = reviewers.filter((reviewer) =>
-      isSameDay(reviewer.updatedAt ?? reviewer.createdAt, date)
+      getActiveDays(reviewer).includes(toDateKey(date))
     ).length;
     const value = Math.min(100, reviewerCount * 34);
 
@@ -348,55 +364,33 @@ function buildWeeklyActivity(reviewers: ReviewerRecord[]) {
 }
 
 function calculateStudyStreak(reviewers: ReviewerRecord[]) {
-  const activeDays = new Set(
-    reviewers
-      .map((reviewer) => toDateKey(reviewer.updatedAt ?? reviewer.createdAt))
-      .filter((value): value is string => Boolean(value))
-  );
+  const activeDays = new Set(reviewers.flatMap(getActiveDays));
+  const cursor = new Date();
 
-  if (activeDays.size === 0) {
-    return 0;
+  // A streak is still alive until the end of today.
+  if (!activeDays.has(toDateKey(cursor))) {
+    cursor.setDate(cursor.getDate() - 1);
   }
 
   let streak = 0;
-  const cursor = new Date();
-
-  for (let index = 0; index < 365; index += 1) {
-    const key = toDateKey(cursor.toISOString());
-
-    if (!key || !activeDays.has(key)) {
-      break;
-    }
-
+  while (activeDays.has(toDateKey(cursor))) {
     streak += 1;
     cursor.setDate(cursor.getDate() - 1);
   }
 
-  return streak || 1;
+  return streak;
 }
 
-function isSameDay(value: string | undefined, date: Date) {
-  const key = toDateKey(value);
-
-  if (!key) {
-    return false;
-  }
-
-  return key === toDateKey(date.toISOString());
+function getActiveDays(reviewer: ReviewerRecord) {
+  return [reviewer.createdAt, reviewer.updatedAt, reviewer.lastStudiedAt]
+    .map((value) => (value ? new Date(value) : null))
+    .filter((date): date is Date => date !== null && !Number.isNaN(date.getTime()))
+    .map(toDateKey);
 }
 
-function toDateKey(value: string | undefined) {
-  if (!value) {
-    return null;
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-
-  return date.toISOString().slice(0, 10);
+/** Uses the device's own calendar day. UTC days are wrong before 8 AM in Manila. */
+function toDateKey(date: Date) {
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
 }
 
 function getTime(value: string | undefined) {
@@ -406,8 +400,4 @@ function getTime(value: string | undefined) {
 
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? 0 : date.getTime();
-}
-
-function roundToOneDecimal(value: number) {
-  return Math.round(value * 10) / 10;
 }

@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -10,11 +10,13 @@ import {
   saveAiChatMessage,
   subscribeToAiChats,
   updateAiChatLatestMessage,
+  updateAiChatMessageAttachment,
   updateAiChatMessageContent,
   updateAiChatLinks,
   type AiChatRecord,
   type AiChatMessageType,
 } from '@/lib/aiChats';
+import { showAlert } from '@/lib/dialogs';
 import { askTalinoqMentor } from '@/lib/aiMentor';
 import { createLibrary, subscribeToLibraries, type LibraryRecord } from '@/lib/libraries';
 import {
@@ -26,11 +28,13 @@ import {
   extractPickedMaterialText,
   formatFileSize,
   getFileMaterialKind,
+  SUPPORTED_MATERIAL_TYPES,
   validatePickedMaterial,
   type PickedMaterialFile,
 } from '@/lib/materialExtraction';
 import { extractPdfTextFromRemote } from '@/lib/pdfExtraction';
 import { generateReviewerQuestionsWithAi } from '@/lib/reviewerAi';
+import { getAvailableTitle } from '@/lib/reviewerQuestions';
 import { createReviewer, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
 import {
   buildCalculatedStudyContext,
@@ -50,6 +54,7 @@ import {
   buildMaterialContextPrompt,
   buildQuestionCounts,
   buildSaveMaterialQuestion,
+  CREATE_SUBJECT_OPTION,
   cleanText,
   createChatMessage,
   findLastMaterial,
@@ -57,7 +62,7 @@ import {
   getFriendlyAiError,
   getRevisionPrompt,
   getRevisionStep,
-  getStepLabel,
+  getSavedMaterialId,
   getStepOptions,
   isConfirmation,
   isCreateReviewerIntent,
@@ -80,6 +85,7 @@ import type {
 } from './aiChat/types';
 
 export function AIChatPage({
+  initialPrompt = '',
   onBack,
   onOpenReviewers,
   onOpenHome: _onOpenHome,
@@ -87,7 +93,7 @@ export function AIChatPage({
   onOpenProgress: _onOpenProgress,
 }: AIChatPageProps) {
   const insets = useSafeAreaInsets();
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState(initialPrompt);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isSending, setIsSending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -109,6 +115,8 @@ export function AIChatPage({
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
+  // Local message IDs mapped to their Firestore IDs once saved.
+  const savedMessageIds = useRef<Record<string, string>>({});
 
   const trimmedMessage = message.trim();
   const canSend =
@@ -192,7 +200,7 @@ export function AIChatPage({
   }
 
   async function removeChat(chat: AiChatRecord) {
-    Alert.alert('Delete chat?', `${chat.title} will be removed from your AI history.`, [
+    showAlert('Delete chat?', `${chat.title} will be removed from your AI history.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -295,6 +303,7 @@ export function AIChatPage({
         type,
       });
 
+      savedMessageIds.current[chatMessage.id] = saved.messageId;
       setMessages((current) =>
         current.map((item) =>
           item.id === chatMessage.id ? { ...item, id: saved.messageId } : item
@@ -342,9 +351,8 @@ export function AIChatPage({
       return;
     }
 
-    const assistantIndex = messages.findIndex(
-      (item, index) => index > userIndex && item.role === 'assistant'
-    );
+    // Only the reply directly after this message answers it.
+    const assistantIndex = messages[userIndex + 1]?.role === 'assistant' ? userIndex + 1 : -1;
     const previousMessages = messages.slice(0, userIndex);
     const aiUserPrompt = buildCalculationFirstMentorPrompt(editedContent);
 
@@ -379,14 +387,13 @@ export function AIChatPage({
           content: editedContent,
         };
 
-        const localAssistantIndex = next.findIndex(
-          (item, index) => index > localUserIndex && item.role === 'assistant'
-        );
+        const localAssistantIndex = localUserIndex + 1;
 
-        if (localAssistantIndex !== -1) {
+        if (next[localAssistantIndex]?.role === 'assistant') {
           next[localAssistantIndex] = {
             ...next[localAssistantIndex],
             content: response.message,
+            tone: undefined,
           };
         }
 
@@ -402,7 +409,7 @@ export function AIChatPage({
           response.message,
           'text'
         );
-      } else {
+      } else if (!replacedAssistantId) {
         await pushAssistant(response.message, undefined, 'text', currentChatId);
       }
 
@@ -440,12 +447,6 @@ export function AIChatPage({
     return persistMessage(userMessage, type);
   }
 
-  async function pushUserAttachment(content: string, attachment: MaterialPreview) {
-    const userMessage = createChatMessage('user', content, undefined, attachment);
-    appendLocalMessage(userMessage);
-    return persistMessage(userMessage, 'file');
-  }
-
   async function startReviewerFlow() {
     setMode('creating_reviewer');
     setStep('select_library');
@@ -478,21 +479,7 @@ export function AIChatPage({
     setMessage('');
     setErrorMessage(null);
 
-    // If there's an attached material preview, send it with the message when user presses send.
-    const sendingAttachment = activeMaterial;
-    let activeChatId: string | null = currentChatId;
-
-    if (sendingAttachment) {
-      // send user message with attachment
-      activeChatId = await pushUserAttachment(
-        text || 'Attached a learning material',
-        sendingAttachment
-      );
-      // clear preview after enqueuing
-      setActiveMaterial(null);
-    } else {
-      activeChatId = await pushUser(text);
-    }
+    const activeChatId = await pushUser(text);
 
     if (mode === 'creating_reviewer') {
       await processReviewerReply(text, activeChatId);
@@ -505,6 +492,11 @@ export function AIChatPage({
     }
 
     if (isCreateReviewerIntent(text)) {
+      if (activeMaterial) {
+        await handleMaterialAction('Create reviewer', activeChatId);
+        return;
+      }
+
       setMode('creating_reviewer');
       setStep('select_library');
       setDraft(emptyDraft);
@@ -517,7 +509,8 @@ export function AIChatPage({
       return;
     }
 
-    if (sendingAttachment && isMaterialQuestion(text)) {
+    // The attached file stays in context for follow-up questions until it is removed.
+    if (activeMaterial && (activeMaterial.extractedText || isMaterialQuestion(text))) {
       await answerWithMaterialContext(text, activeChatId);
       return;
     }
@@ -616,7 +609,7 @@ export function AIChatPage({
       setDraft((current) => ({ ...current, topic }));
       setStep('content_source');
       await pushAssistant(
-        'Do you want to paste notes, upload scanned text, type the content manually, or create from the topic only?',
+        'Do you want to paste notes, upload a file, type the content manually, or create from the topic only?',
         undefined,
         'reviewer_flow',
         activeChatId
@@ -641,7 +634,9 @@ export function AIChatPage({
 
       setStep('content');
       await pushAssistant(
-        'Paste or type the content you want me to use. If you want to skip notes, type "skip".',
+        source === 'upload scanned text'
+          ? 'Tap the paperclip to attach a PDF, DOCX, TXT, or photo. You can also paste the text, or type "skip".'
+          : 'Paste or type the content you want me to use. If you want to skip notes, type "skip".',
         undefined,
         'reviewer_flow',
         activeChatId
@@ -718,10 +713,15 @@ export function AIChatPage({
       const difficulty = draft.difficulty ?? 'Medium';
       const subject = draft.subject || draft.libraryName || 'General Study';
       const questionCounts = buildQuestionCounts(format);
+      // Settled before generating, so a duplicate name never wastes an AI request.
+      const title = getAvailableTitle(
+        draft.title,
+        savedReviewers.map((reviewer) => reviewer.title)
+      );
       const estimatedItems = questionCounts.reduce((total, item) => total + item.count, 0);
-      const materialIds = activeMaterial ? [activeMaterial.id] : [];
+      const materialIds = draft.sourceMaterialId ? [draft.sourceMaterialId] : [];
       const generatedQuestions = await generateReviewerQuestionsWithAi({
-        title: draft.title,
+        title,
         subject,
         category: draft.libraryName ?? draft.topic,
         difficulty,
@@ -729,7 +729,8 @@ export function AIChatPage({
         libraryId: draft.libraryId,
         libraryName: draft.libraryName,
         sourceMaterialIds: materialIds,
-        sourceContent: draft.sourceContent || draft.topic,
+        sourceContent: draft.sourceContent,
+        topic: draft.topic,
         exportSettings: {
           format: 'PDF',
           includeAnswers: true,
@@ -741,7 +742,7 @@ export function AIChatPage({
         calculatedContext,
       });
       const reviewer = await createReviewer({
-        title: draft.title,
+        title,
         subject,
         category: draft.libraryName ?? draft.topic,
         difficulty,
@@ -760,11 +761,12 @@ export function AIChatPage({
       });
 
       setCreatedReviewer(reviewer);
+      setActiveMaterial(null);
       setMode('normal_chat');
       setStep('completed');
       if (activeChatId) {
         await updateAiChatLinks(activeChatId, {
-          linkedMaterialId: activeMaterial?.id ?? null,
+          linkedMaterialId: draft.sourceMaterialId,
           linkedReviewerId: reviewer.id,
           linkedSubjectId: reviewer.libraryId ?? null,
           mode: 'normal_chat',
@@ -797,20 +799,27 @@ export function AIChatPage({
     }
 
     setErrorMessage(null);
+    let activeChatId = currentChatId;
+    let uploadingMaterial: MaterialPreview | null = null;
+    let uploadMessageId = '';
+
+    // Updates the attachment on screen and in the saved chat message.
+    const finishAttachment = async (material: MaterialPreview) => {
+      if (uploadingMaterial) {
+        replaceAttachment(uploadingMaterial.id, material);
+      }
+
+      const savedMessageId = savedMessageIds.current[uploadMessageId];
+      if (activeChatId && savedMessageId) {
+        await updateAiChatMessageAttachment(activeChatId, savedMessageId, material);
+      }
+    };
 
     try {
       const result = await DocumentPicker.getDocumentAsync({
         copyToCacheDirectory: true,
         multiple: false,
-        type: [
-          'application/pdf',
-          'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          'image/jpeg',
-          'image/jpg',
-          'image/png',
-          'image/heic',
-          'image/heif',
-        ],
+        type: SUPPORTED_MATERIAL_TYPES,
       });
 
       if (result.canceled) {
@@ -838,16 +847,20 @@ export function AIChatPage({
         uri: pickedFile.uri,
       };
 
-      const activeChatId = await pushUserAttachment(
+      const uploadMessage = createChatMessage(
+        'user',
         'Attached a learning material',
+        undefined,
         optimisticMaterial
       );
-      setActiveMaterial(optimisticMaterial);
+      uploadingMaterial = optimisticMaterial;
+      uploadMessageId = uploadMessage.id;
       setIsUploadingMaterial(true);
-      await pushAssistant('Uploading file...', undefined, 'file', activeChatId);
+      setActiveMaterial(optimisticMaterial);
+      appendLocalMessage(uploadMessage);
+      activeChatId = await persistMessage(uploadMessage, 'file');
 
       const extraction = await extractPickedMaterialText(pickedFile);
-      await pushAssistant('Reading your material...', undefined, 'file', activeChatId);
       const savedMaterial = await saveLearningMaterialFileRecord({
         kind: getFileMaterialKind(extraction.sourceType),
         title: pickedFile.name,
@@ -887,12 +900,31 @@ export function AIChatPage({
       };
 
       setActiveMaterial(readyMaterial);
-      replaceAttachment(optimisticMaterial.id, readyMaterial);
+      await finishAttachment(readyMaterial);
       if (activeChatId) {
         await updateAiChatLinks(activeChatId, {
           linkedMaterialId: readyMaterial.id,
           linkedSubjectId: readyMaterial.libraryId ?? null,
         });
+      }
+
+      if (mode === 'creating_reviewer' && ['content_source', 'content'].includes(step)) {
+        setDraft((current) => ({
+          ...current,
+          contentSource: 'upload scanned text',
+          sourceContent: extractedText ?? '',
+          sourceMaterialId: savedMaterial.id,
+        }));
+        setStep(extractedText ? 'format' : 'content');
+        await pushAssistant(
+          extractedText
+            ? `I read ${pickedFile.name}. What reviewer format do you want?`
+            : `${extractionMessage}\n\nPaste the text here, or type "skip" to use the topic only.`,
+          extractedText ? 'success' : 'warning',
+          'reviewer_flow',
+          activeChatId
+        );
+        return;
       }
 
       await pushAssistant(
@@ -903,10 +935,20 @@ export function AIChatPage({
       );
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'File upload failed.');
-      void pushAssistant(
-        'I could not upload that file. Please try again with a supported file.',
-        'warning'
-      );
+      setActiveMaterial(null);
+
+      if (uploadingMaterial) {
+        await finishAttachment({
+          ...(uploadingMaterial as MaterialPreview),
+          status: 'Failed',
+        }).catch(() => undefined);
+        await pushAssistant(
+          'I could not upload that file. Please try again.',
+          'warning',
+          'error',
+          activeChatId
+        );
+      }
     } finally {
       setIsUploadingMaterial(false);
     }
@@ -943,13 +985,8 @@ export function AIChatPage({
     setIsSending(true);
     try {
       const response = await askTalinoqMentor([
-        {
-          role: 'user',
-          content: [
-            formatCalculatedStudyContextForAi(calculatedContext, userText),
-            buildMaterialContextPrompt(activeMaterial, userText),
-          ].join('\n\n'),
-        },
+        ...messages.map(({ role, content }) => ({ role, content })),
+        { role: 'user', content: buildMaterialContextPrompt(activeMaterial, userText) },
       ]);
       await pushAssistant(response.message, undefined, 'text', activeChatId);
     } catch (error) {
@@ -974,6 +1011,16 @@ export function AIChatPage({
     if (normalize(text) === 'cancel') {
       setMode('normal_chat');
       await pushAssistant('Material save cancelled.', undefined, 'file', activeChatId);
+      return;
+    }
+
+    if (normalize(text) === normalize(CREATE_SUBJECT_OPTION)) {
+      await pushAssistant(
+        'What should the new subject be called?',
+        undefined,
+        'file',
+        activeChatId
+      );
       return;
     }
 
@@ -1061,6 +1108,7 @@ export function AIChatPage({
         topic: stripFileExtension(activeMaterial.fileName ?? activeMaterial.title),
         contentSource: 'paste notes',
         sourceContent: activeMaterial.extractedText ?? '',
+        sourceMaterialId: getSavedMaterialId(activeMaterial),
         format,
       });
 

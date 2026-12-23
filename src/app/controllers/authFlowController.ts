@@ -4,16 +4,18 @@ export function resolveNextRoute(args: {
   route: AuthRoute;
   hasSeenOnboarding: boolean;
   isAuthenticated: boolean;
-  splashFinished: boolean;
+  /** The splash is done and the saved login and onboarding state are known. */
+  isReady: boolean;
 }): AuthRoute | null {
-  const { route, hasSeenOnboarding, isAuthenticated, splashFinished } = args;
+  const { route, hasSeenOnboarding, isAuthenticated, isReady } = args;
 
-  if (!splashFinished) {
+  if (!isReady) {
     return null;
   }
 
-  if (route === 'splash') {
-    return hasSeenOnboarding ? (isAuthenticated ? 'home' : 'login') : 'onboarding';
+  if (route === 'splash' || route === 'onboarding') {
+    const nextRoute = hasSeenOnboarding ? (isAuthenticated ? 'home' : 'login') : 'onboarding';
+    return nextRoute === route ? null : nextRoute;
   }
 
   if (isAuthenticated) {

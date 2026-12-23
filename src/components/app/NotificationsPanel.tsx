@@ -26,7 +26,7 @@ type NotificationFilter =
   | 'reviewer'
   | 'chat';
 
-const filterOptions: Array<{ label: string; value: NotificationFilter }> = [
+const filterOptions: { label: string; value: NotificationFilter }[] = [
   { label: 'All', value: 'all' },
   { label: 'Unread', value: 'unread' },
   { label: 'Chats', value: 'chat' },

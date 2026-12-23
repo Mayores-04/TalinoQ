@@ -1,12 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
   Image,
   Modal,
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -30,6 +28,10 @@ import {
   UserRound,
 } from 'lucide-react-native';
 
+import { subscribeToLibraries } from '@/lib/libraries';
+import { getCachedReviewers, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
+import { buildStudyAnalytics } from '@/lib/studyAnalytics';
+import { showAlert } from '@/lib/dialogs';
 import { markUserProfileSynced, updateUserProfileDetails, type UserProfile } from '@/lib/firebase';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import {
@@ -55,7 +57,7 @@ export function UserProfilePage({
   onBack,
   onSignOut,
 }: UserProfilePageProps) {
-  const profile = useMemo(() => {
+  const profile = useMemo((): UserProfile => {
     return (
       userProfile ?? {
         uid: currentUser?.uid ?? 'guest',
@@ -65,11 +67,6 @@ export function UserProfilePage({
         photoURL: currentUser?.photoURL ?? null,
         plan: 'Free Plan',
         track: 'Academic Scholar',
-        levelTitle: 'Level 12 Master',
-        xp: 8450,
-        xpGoal: 10000,
-        studyStreak: 12,
-        rankLabel: 'Top 5%',
       }
     );
   }, [currentUser, userProfile]);
@@ -78,9 +75,12 @@ export function UserProfilePage({
   const [displayName, setDisplayName] = useState(profile.displayName);
   const [firstName, setFirstName] = useState(profile.firstName);
   const [isSaving, setIsSaving] = useState(false);
-  const [cloudSync, setCloudSync] = useState(true);
-  const [privateProfile, setPrivateProfile] = useState(true);
-  const [analyticsSharing, setAnalyticsSharing] = useState(false);
+  const [reviewers, setReviewers] = useState<ReviewerRecord[]>(() => getCachedReviewers() ?? []);
+  const [libraryCount, setLibraryCount] = useState(0);
+  const analytics = useMemo(() => buildStudyAnalytics(reviewers), [reviewers]);
+
+  useEffect(() => subscribeToReviewers(setReviewers), []);
+  useEffect(() => subscribeToLibraries((libraries) => setLibraryCount(libraries.length)), []);
 
   const initials = profile.displayName
     .split(/\s+/)
@@ -88,8 +88,7 @@ export function UserProfilePage({
     .slice(0, 2)
     .map((name) => name[0]?.toUpperCase())
     .join('');
-  const xpPercentage =
-    `${Math.min(100, Math.round((profile.xp / profile.xpGoal) * 100))}%` as `${number}%`;
+  const lastSync = profile.lastSyncedAt ? new Date(profile.lastSyncedAt) : null;
 
   const openPanel = (mode: PanelMode) => {
     setDisplayName(profile.displayName);
@@ -99,7 +98,7 @@ export function UserProfilePage({
 
   const saveProfile = async () => {
     if (!currentUser) {
-      Alert.alert('Profile unavailable', 'Sign in again to update your account details.');
+      showAlert('Profile unavailable', 'Sign in again to update your account details.');
       return;
     }
 
@@ -109,7 +108,7 @@ export function UserProfilePage({
       await updateUserProfileDetails(currentUser, { displayName, firstName });
       setPanelMode(null);
     } catch (error) {
-      Alert.alert(
+      showAlert(
         'Unable to save profile',
         error instanceof Error ? error.message : 'Please try again in a moment.'
       );
@@ -118,22 +117,22 @@ export function UserProfilePage({
     }
   };
 
-  const syncProfile = async (showAlert: boolean) => {
+  const syncProfile = async (notify: boolean) => {
     if (!currentUser) {
-      if (showAlert) {
-        Alert.alert('Sync unavailable', 'Sign in again to sync this account.');
+      if (notify) {
+        showAlert('Sync unavailable', 'Sign in again to sync this account.');
       }
       return;
     }
 
     try {
       await markUserProfileSynced(currentUser);
-      if (showAlert) {
-        Alert.alert('Sync complete', 'Your account profile has been synced.');
+      if (notify) {
+        showAlert('Sync complete', 'Your account profile has been synced.');
       }
     } catch (error) {
-      if (showAlert) {
-        Alert.alert(
+      if (notify) {
+        showAlert(
           'Unable to sync',
           error instanceof Error ? error.message : 'Please try again in a moment.'
         );
@@ -182,7 +181,11 @@ export function UserProfilePage({
           <View style={styles.identityBlock}>
             <View style={styles.avatarWrap}>
               {profile.photoURL ? (
-                <Image source={{ uri: profile.photoURL }} resizeMode="cover" style={styles.avatar} />
+                <Image
+                  source={{ uri: profile.photoURL }}
+                  resizeMode="cover"
+                  style={styles.avatar}
+                />
               ) : (
                 <View style={styles.avatarFallback}>
                   <Text style={styles.avatarInitials}>{initials || 'TQ'}</Text>
@@ -213,8 +216,12 @@ export function UserProfilePage({
           <View style={styles.standingCard}>
             <View style={styles.standingTop}>
               <View>
-                <Text style={styles.cardEyebrow}>CURRENT STANDING</Text>
-                <Text style={styles.levelTitle}>{profile.levelTitle}</Text>
+                <Text style={styles.cardEyebrow}>EXAM READINESS</Text>
+                <Text style={styles.levelTitle}>
+                  {analytics.studiedCount > 0
+                    ? `${analytics.examReadiness}% Ready`
+                    : 'Not measured yet'}
+                </Text>
               </View>
               <View style={styles.medalBox}>
                 <Medal size={20} color="#1e1b7a" />
@@ -222,14 +229,16 @@ export function UserProfilePage({
             </View>
 
             <View style={styles.xpRow}>
-              <Text style={styles.xpLabel}>XP Progress</Text>
+              <Text style={styles.xpLabel}>Reviewers studied</Text>
               <Text style={styles.xpValue}>
-                {profile.xp.toLocaleString()} / {profile.xpGoal.toLocaleString()}
+                {analytics.studiedCount} / {analytics.reviewerCount}
               </Text>
             </View>
 
             <View style={styles.xpTrack}>
-              <View style={[styles.xpFill, { width: xpPercentage }]} />
+              <View
+                style={[styles.xpFill, { width: `${analytics.examReadiness}%` as `${number}%` }]}
+              />
             </View>
           </View>
 
@@ -240,12 +249,14 @@ export function UserProfilePage({
             style={styles.streakCard}>
             <View>
               <Flame size={24} color="#ffffff" fill="#ffffff" />
-              <Text style={styles.streakNumber}>{profile.studyStreak}</Text>
+              <Text style={styles.streakNumber}>{analytics.studyStreak}</Text>
               <Text style={styles.streakText}>DAY STUDY STREAK</Text>
             </View>
 
             <View style={styles.rankBadge}>
-              <Text style={styles.rankText}>{profile.rankLabel}</Text>
+              <Text style={styles.rankText}>
+                {analytics.reviewerCount} reviewer{analytics.reviewerCount === 1 ? '' : 's'}
+              </Text>
             </View>
           </LinearGradient>
 
@@ -278,24 +289,14 @@ export function UserProfilePage({
               onPress={onSignOut}
             />
           </View>
-
-          <LinearGradient
-            colors={['#172554', '#1e1b7a']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.upgradeCard}>
-            <Text style={styles.upgradeTitle}>Upgrade Your Learning</Text>
-            <Text style={styles.upgradeCopy}>
-              Unlock advanced AI analysis and unlimited offline storage.
-            </Text>
-            <TouchableOpacity activeOpacity={0.84} style={styles.upgradeButton}>
-              <Text style={styles.upgradeButtonText}>Explore Features</Text>
-            </TouchableOpacity>
-          </LinearGradient>
         </>
       </ScrollView>
 
-      <Modal visible={panelMode !== null} transparent animationType="fade">
+      <Modal
+        visible={panelMode !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setPanelMode(null)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{getPanelTitle(panelMode)}</Text>
@@ -319,9 +320,11 @@ export function UserProfilePage({
 
             {panelMode === 'sync' ? (
               <View style={styles.modalBody}>
-                <ToggleRow label="Cloud sync" value={cloudSync} onValueChange={setCloudSync} />
                 <Text style={styles.modalCopy}>
-                  Last sync: {profile.lastSyncedAt ? 'recently updated' : 'not synced yet'}
+                  Your libraries, reviewers and chats sync automatically while you are online.
+                </Text>
+                <Text style={styles.modalCopy}>
+                  Last manual sync: {lastSync ? lastSync.toLocaleString() : 'not yet'}
                 </Text>
                 <TouchableOpacity
                   activeOpacity={0.84}
@@ -335,20 +338,12 @@ export function UserProfilePage({
 
             {panelMode === 'privacy' ? (
               <View style={styles.modalBody}>
-                <ToggleRow
-                  label="Private learning profile"
-                  value={privateProfile}
-                  onValueChange={setPrivateProfile}
-                />
-                <ToggleRow
-                  label="Anonymous analytics"
-                  value={analyticsSharing}
-                  onValueChange={setAnalyticsSharing}
-                />
                 <View style={styles.privacyNote}>
                   <ShieldCheck size={18} color="#0f766e" />
                   <Text style={styles.privacyNoteText}>
-                    Your notes and generated reviewers stay tied to this account only.
+                    Your notes and reviewers are private to this account. Text you send to TalinoQ
+                    AI is processed by Groq. Uploaded files are stored on Cloudinary, where anyone
+                    with the file link can open them.
                   </Text>
                 </View>
               </View>
@@ -356,8 +351,8 @@ export function UserProfilePage({
 
             {panelMode === 'data' ? (
               <View style={styles.modalBody}>
-                <DataMetric label="Saved reviewers" value="0" />
-                <DataMetric label="Offline storage" value="Ready" />
+                <DataMetric label="Saved reviewers" value={`${analytics.reviewerCount}`} />
+                <DataMetric label="Libraries" value={`${libraryCount}`} />
                 <DataMetric label="Account document" value={currentUser ? 'Connected' : 'Guest'} />
               </View>
             ) : null}
@@ -413,23 +408,6 @@ function ProfileInput({
         style={styles.input}
         value={value}
       />
-    </View>
-  );
-}
-
-function ToggleRow({
-  label,
-  value,
-  onValueChange,
-}: {
-  label: string;
-  value: boolean;
-  onValueChange: (value: boolean) => void;
-}) {
-  return (
-    <View style={styles.toggleRow}>
-      <Text style={styles.toggleLabel}>{label}</Text>
-      <Switch value={value} onValueChange={onValueChange} />
     </View>
   );
 }
@@ -713,37 +691,6 @@ const styles = StyleSheet.create({
   actionTitleDanger: {
     color: '#dc2626',
   },
-  upgradeCard: {
-    borderRadius: 10,
-    marginTop: 26,
-    minHeight: 140,
-    padding: 22,
-  },
-  upgradeTitle: {
-    color: '#ffffff',
-    fontSize: 18,
-    fontWeight: '900',
-  },
-  upgradeCopy: {
-    color: '#c7d2fe',
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 9,
-    maxWidth: 245,
-  },
-  upgradeButton: {
-    alignSelf: 'flex-start',
-    backgroundColor: '#0ea5a4',
-    borderRadius: 999,
-    marginTop: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-  },
-  upgradeButtonText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '900',
-  },
   modalBackdrop: {
     alignItems: 'center',
     backgroundColor: 'rgba(15, 23, 42, 0.5)',
@@ -812,16 +759,6 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
   },
-  toggleRow: {
-    alignItems: 'center',
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  toggleLabel: {
-    color: '#111827',
-    fontSize: 14,
-    fontWeight: '800',
-  },
   privacyNote: {
     alignItems: 'center',
     backgroundColor: '#ecfdf5',
@@ -853,17 +790,5 @@ const styles = StyleSheet.create({
     color: '#172554',
     fontSize: 13,
     fontWeight: '900',
-  },
-  skeletonNameGap: {
-    marginTop: 16,
-  },
-  skeletonEmailGap: {
-    marginTop: 7,
-  },
-  skeletonWideGap: {
-    marginTop: 20,
-  },
-  skeletonSectionGap: {
-    marginTop: 26,
   },
 });

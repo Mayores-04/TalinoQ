@@ -19,6 +19,7 @@ import {
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
+import { MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
 
 export type ReviewerDifficulty = 'Easy' | 'Medium' | 'Hard';
 export type ReviewerStatus = 'Ready' | 'Exported';
@@ -43,6 +44,8 @@ export type ReviewerQuestion = {
   concept: string;
   prompt: string;
   options: ReviewerQuestionOption[];
+  /** The expected answer for items without options, such as identification and flashcards. */
+  answer?: string;
   explanation: string;
 };
 
@@ -80,6 +83,7 @@ export type ReviewerRecord = {
   difficulty: ReviewerDifficulty;
   status: ReviewerStatus;
   estimatedItems: number;
+  /** Latest quiz score. 0 until the reviewer is studied; see isStudied in studyAnalytics. */
   masteryScore: number;
   questionCounts: ReviewerQuestionConfig[];
   sourceMaterialIds: string[];
@@ -92,12 +96,6 @@ export type ReviewerRecord = {
   lastStudiedAt?: string;
   createdAt?: string;
   updatedAt?: string;
-};
-
-const difficultyScores: Record<ReviewerDifficulty, number> = {
-  Easy: 88,
-  Medium: 82,
-  Hard: 76,
 };
 
 let cachedReviewersUserId: string | null = null;
@@ -218,35 +216,12 @@ function buildTags(subject: string, category: string) {
     .slice(0, 5);
 }
 
-export function buildFallbackReviewerQuestions(input: {
-  subject: string;
-  difficulty: ReviewerDifficulty;
-}): ReviewerQuestion[] {
-  const subject = input.subject || 'your subject';
-  const concept = input.difficulty === 'Hard' ? 'Applied mastery' : 'Core concept';
-
-  return [
-    {
-      id: 'question-1',
-      type: 'multiple-choice',
-      concept,
-      prompt: `Which statement best describes a key concept in ${subject}?`,
-      options: [
-        { id: 'a', label: 'A loosely related idea', isCorrect: false },
-        { id: 'b', label: `A central principle of ${subject}`, isCorrect: true },
-        { id: 'c', label: 'An unrelated exception', isCorrect: false },
-      ],
-      explanation: `Review the foundational definitions and examples in ${subject}, then connect them to practice questions.`,
-    },
-  ];
-}
-
-function normalizeGeneratedQuestions(value: unknown, fallback: ReviewerQuestion[]) {
+function normalizeGeneratedQuestions(value: unknown): ReviewerQuestion[] {
   if (!Array.isArray(value)) {
-    return fallback;
+    return [];
   }
 
-  const questions = value
+  return value
     .map((item, index): ReviewerQuestion | null => {
       if (!item || typeof item !== 'object') {
         return null;
@@ -277,17 +252,12 @@ function normalizeGeneratedQuestions(value: unknown, fallback: ReviewerQuestion[
         concept: sanitizeText(rawQuestion.concept ?? 'Core concept', 'Core concept', 120),
         prompt: sanitizeText(rawQuestion.prompt ?? '', 'Review this topic carefully.', 500),
         options,
-        explanation: sanitizeText(
-          rawQuestion.explanation ?? '',
-          'Review the source material and connect the concept to examples.',
-          600
-        ),
+        answer: sanitizeText(rawQuestion.answer ?? '', '', 500),
+        explanation: sanitizeText(rawQuestion.explanation ?? '', '', 600),
       };
     })
     .filter((question): question is ReviewerQuestion => Boolean(question))
-    .slice(0, 20);
-
-  return questions.length > 0 ? questions : fallback;
+    .slice(0, MAX_REVIEWER_ITEMS);
 }
 
 function normalizeExportSettings(settings: ReviewerExportSettings): ReviewerExportSettings {
@@ -348,7 +318,9 @@ export function validateReviewerDraft(input: CreateReviewerInput) {
   const subject = sanitizeText(input.subject, '', 100);
   const category = sanitizeText(input.category, '', 80);
   const questionCounts = normalizeQuestionCounts(input.questionCounts);
-  const estimatedItems = questionCounts.reduce((total, item) => total + item.count, 0);
+  const estimatedItems =
+    input.generatedQuestions?.length ||
+    questionCounts.reduce((total, item) => total + item.count, 0);
 
   if (title.length < 3) {
     throw new Error('Reviewer title must be at least 3 characters.');
@@ -416,19 +388,14 @@ function mapReviewerDocument(
     difficulty,
     status,
     estimatedItems: readNumber(data.estimatedItems, 0),
-    masteryScore: readNumber(data.masteryScore, difficultyScores[difficulty]),
+    // Older reviewers were saved with a made-up starting score, so only trust quiz results.
+    masteryScore: readNumber(data.lastQuizScore, 0),
     questionCounts: Array.isArray(data.questionCounts)
       ? normalizeQuestionCounts(data.questionCounts as ReviewerQuestionConfig[])
       : [],
     sourceMaterialIds: readStringArray(data.sourceMaterialIds),
     tags: readStringArray(data.tags),
-    generatedQuestions: normalizeGeneratedQuestions(
-      data.generatedQuestions,
-      buildFallbackReviewerQuestions({
-        subject: readString(data.subject, 'General Study'),
-        difficulty,
-      })
-    ),
+    generatedQuestions: normalizeGeneratedQuestions(data.generatedQuestions),
     exportSettings,
     lastQuizScore: readOptionalNumber(data.lastQuizScore),
     lastQuizCorrect: readOptionalNumber(data.lastQuizCorrect),
@@ -480,24 +447,11 @@ export function getCachedReviewers() {
   return cachedReviewers;
 }
 
-export async function fetchReviewers() {
-  const userId = getReviewerUserId();
-  const reviewersQuery = query(reviewersCollection(userId), orderBy('updatedAt', 'desc'));
-  const snapshot = await getDocs(reviewersQuery);
-  const reviewers = snapshot.docs.map(mapReviewerDocument);
-  cachedReviewersUserId = userId;
-  cachedReviewers = reviewers;
-  return reviewers;
-}
-
 export async function createReviewer(input: CreateReviewerInput) {
   const userId = getReviewerUserId();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
-  const generatedQuestions = normalizeGeneratedQuestions(
-    draft.generatedQuestions,
-    buildFallbackReviewerQuestions(draft)
-  );
+  const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
   const duplicateQuery = query(
     reviewersCollection(userId),
     where('normalizedTitle', '==', draft.normalizedTitle),
@@ -523,7 +477,7 @@ export async function createReviewer(input: CreateReviewerInput) {
     difficulty: draft.difficulty,
     status: draft.status,
     estimatedItems: draft.estimatedItems,
-    masteryScore: difficultyScores[draft.difficulty],
+    masteryScore: 0,
     questionCounts: draft.questionCounts,
     sourceMaterialIds: draft.sourceMaterialIds,
     tags: buildTags(draft.subject, draft.category),
@@ -566,10 +520,7 @@ export async function updateReviewer(reviewerId: string, input: CreateReviewerIn
   const userId = getReviewerUserId();
   const db = getReviewerDb();
   const draft = validateReviewerDraft(input);
-  const generatedQuestions = normalizeGeneratedQuestions(
-    draft.generatedQuestions,
-    buildFallbackReviewerQuestions(draft)
-  );
+  const generatedQuestions = normalizeGeneratedQuestions(draft.generatedQuestions);
   const duplicateQuery = query(
     reviewersCollection(userId),
     where('normalizedTitle', '==', draft.normalizedTitle),
@@ -602,7 +553,6 @@ export async function updateReviewer(reviewerId: string, input: CreateReviewerIn
     difficulty: draft.difficulty,
     status: draft.status,
     estimatedItems: draft.estimatedItems,
-    masteryScore: difficultyScores[draft.difficulty],
     questionCounts: draft.questionCounts,
     sourceMaterialIds: draft.sourceMaterialIds,
     tags: buildTags(draft.subject, draft.category),
@@ -623,15 +573,6 @@ export async function updateReviewer(reviewerId: string, input: CreateReviewerIn
   await batch.commit();
 
   return fetchReviewer(reviewerId);
-}
-
-export async function updateReviewerStatus(reviewerId: string, status: ReviewerStatus) {
-  const userId = getReviewerUserId();
-
-  await updateDoc(doc(reviewersCollection(userId), reviewerId), {
-    status,
-    updatedAt: serverTimestamp(),
-  });
 }
 
 export async function updateReviewerStudyProgress(

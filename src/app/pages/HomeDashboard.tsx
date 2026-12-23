@@ -5,11 +5,12 @@ import { AppScreen } from '@/components/layout/AppScreen';
 import { LoadingSkeleton } from '@/components/app/LoadingSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
 import { getCachedReviewers, subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
-import { buildStudyAnalytics, type StudyAnalytics } from '@/lib/studyAnalytics';
+import { buildStudyAnalytics, isStudied, type StudyAnalytics } from '@/lib/studyAnalytics';
 
 type HomeDashboardProps = {
   userName?: string;
   onCreateReviewer?: () => void;
+  onOpenReviewer?: (reviewerId: string) => void;
   onOpenReviewers?: () => void;
   onOpenProgress?: () => void;
   onOpenAIChat?: () => void;
@@ -17,8 +18,9 @@ type HomeDashboardProps = {
 };
 
 export function HomeDashboard({
-  userName = 'Jake',
+  userName = 'Scholar',
   onCreateReviewer,
+  onOpenReviewer,
   onOpenReviewers,
   onOpenProgress,
   onOpenAIChat,
@@ -64,170 +66,178 @@ export function HomeDashboard({
           />
         ),
       }}>
-        {isLoading ? <HomeDashboardSkeleton /> : null}
+      {isLoading ? <HomeDashboardSkeleton /> : null}
 
-        {!isLoading ? (
-          <>
-            <View style={styles.header}>
-              <Text style={styles.title}>Welcome back, {userName}</Text>
-              <Text style={styles.subtitle}>
-                {analytics.studyStreak > 0
-                  ? `You're on a ${analytics.studyStreak}-day study streak. Keep it up!`
-                  : 'Create or update a reviewer today to start your study streak.'}
-              </Text>
-            </View>
+      {!isLoading ? (
+        <>
+          <View style={styles.header}>
+            <Text style={styles.title}>Welcome back, {userName}</Text>
+            <Text style={styles.subtitle}>
+              {analytics.studyStreak > 0
+                ? `You're on a ${analytics.studyStreak}-day study streak. Keep it up!`
+                : 'Create or update a reviewer today to start your study streak.'}
+            </Text>
+          </View>
 
-            <View style={styles.quickActions}>
-              <TouchableOpacity
-                style={styles.quickPrimary}
-                activeOpacity={0.85}
-                onPress={onCreateReviewer}>
-                <Target size={13} color="#064e4a" />
-                <Text style={styles.quickPrimaryText}>Create final exam reviewer</Text>
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                style={styles.quickSecondary}
-                activeOpacity={0.85}
-                onPress={onOpenWeakTopics}>
-                <Layers3 size={13} color="#334155" />
-                <Text style={styles.quickSecondaryText}>Review weak topics</Text>
-              </TouchableOpacity>
-            </View>
-
+          <View style={styles.quickActions}>
             <TouchableOpacity
-              style={styles.heroCard}
-              activeOpacity={0.9}
+              style={styles.quickPrimary}
+              activeOpacity={0.85}
               onPress={onCreateReviewer}>
-              <View style={styles.heroIcon}>
-                <Sparkles size={18} color="#d1fae5" />
-              </View>
-
-              <Text style={styles.heroTitle}>Create New Reviewer</Text>
-              <Text style={styles.heroDescription}>
-                Let our AI transform your notes into a structured study guide in seconds.
-              </Text>
-
-              <View style={styles.heroButton}>
-                <Text style={styles.heroButtonText}>Start AI Generation</Text>
-              </View>
+              <Target size={13} color="#064e4a" />
+              <Text style={styles.quickPrimaryText}>Create final exam reviewer</Text>
             </TouchableOpacity>
 
-            <View style={styles.statsRow}>
-              <View style={styles.statCard}>
-                <Text style={styles.statLabel}>EXAM READINESS</Text>
-                <Text style={styles.statValue}>{analytics.examReadiness}%</Text>
-                <Text style={styles.statStatus}>
-                  {analytics.examReadiness >= 80 ? 'Great Progress' : 'Needs Focus'}
-                </Text>
-                <Text style={styles.statDescription}>
-                  Based on {analytics.reviewerCount} saved reviewer
-                  {analytics.reviewerCount === 1 ? '' : 's'} and subject mastery.
-                </Text>
-              </View>
+            <TouchableOpacity
+              style={styles.quickSecondary}
+              activeOpacity={0.85}
+              onPress={onOpenWeakTopics}>
+              <Layers3 size={13} color="#334155" />
+              <Text style={styles.quickSecondaryText}>Review weak topics</Text>
+            </TouchableOpacity>
+          </View>
 
-              <View style={styles.statCard}>
-                <View style={styles.statHeaderRow}>
-                  <Text style={styles.statLabel}>WEEKLY ACTIVITY</Text>
-                  <BarChart3 size={12} color="#064e4a" />
-                </View>
-
-                <View style={styles.chartRow}>
-                  {analytics.weeklyActivity.slice(1).map((day, index) => (
-                    <View
-                      key={`${day.label}-${index}`}
-                      style={[
-                        styles.chartBar,
-                        {
-                          height: Math.max(12, Math.round(day.value * 0.66)),
-                          backgroundColor: getActivityColor(day.value),
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-
-                <View style={styles.daysRow}>
-                  {analytics.weeklyActivity.slice(1).map((day, index) => (
-                    <Text key={`${day}-${index}`} style={styles.dayText}>
-                      {day.label}
-                    </Text>
-                  ))}
-                </View>
-
-                <View style={styles.streakBadge}>
-                  <Text style={styles.streakTitle}>{analytics.studyStreak} Day Streak</Text>
-                  <Text style={styles.streakSubtitle}>
-                    {analytics.totalItems} items - {analytics.totalQuestions} AI questions
-                  </Text>
-                </View>
-              </View>
+          <TouchableOpacity style={styles.heroCard} activeOpacity={0.9} onPress={onCreateReviewer}>
+            <View style={styles.heroIcon}>
+              <Sparkles size={18} color="#d1fae5" />
             </View>
 
-            <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Recent Reviewers</Text>
-              <TouchableOpacity activeOpacity={0.7} onPress={onOpenReviewers}>
-                <Text style={styles.viewAll}>View All</Text>
+            <Text style={styles.heroTitle}>Create New Reviewer</Text>
+            <Text style={styles.heroDescription}>
+              Let our AI transform your notes into a structured study guide in seconds.
+            </Text>
+
+            <View style={styles.heroButton}>
+              <Text style={styles.heroButtonText}>Start AI Generation</Text>
+            </View>
+          </TouchableOpacity>
+
+          <View style={styles.statsRow}>
+            <View style={styles.statCard}>
+              <Text style={styles.statLabel}>EXAM READINESS</Text>
+              <Text style={styles.statValue}>{analytics.examReadiness}%</Text>
+              <Text style={styles.statStatus}>
+                {analytics.studiedCount === 0
+                  ? 'Not Measured Yet'
+                  : analytics.examReadiness >= 80
+                    ? 'Great Progress'
+                    : 'Needs Focus'}
+              </Text>
+              <Text style={styles.statDescription}>
+                {analytics.studiedCount === 0
+                  ? 'Finish a quiz to measure your readiness.'
+                  : `Based on quiz scores from ${analytics.studiedCount} reviewer${analytics.studiedCount === 1 ? '' : 's'}.`}
+              </Text>
+            </View>
+
+            <View style={styles.statCard}>
+              <View style={styles.statHeaderRow}>
+                <Text style={styles.statLabel}>WEEKLY ACTIVITY</Text>
+                <BarChart3 size={12} color="#064e4a" />
+              </View>
+
+              <View style={styles.chartRow}>
+                {analytics.weeklyActivity.map((day, index) => (
+                  <View
+                    key={`${day.label}-${index}`}
+                    style={[
+                      styles.chartBar,
+                      {
+                        height: Math.max(12, Math.round(day.value * 0.66)),
+                        backgroundColor: getActivityColor(day.value),
+                      },
+                    ]}
+                  />
+                ))}
+              </View>
+
+              <View style={styles.daysRow}>
+                {analytics.weeklyActivity.map((day, index) => (
+                  <Text key={`${day.label}-${index}`} style={styles.dayText}>
+                    {day.label}
+                  </Text>
+                ))}
+              </View>
+
+              <View style={styles.streakBadge}>
+                <Text style={styles.streakTitle}>{analytics.studyStreak} Day Streak</Text>
+                <Text style={styles.streakSubtitle}>
+                  {analytics.totalItems} items - {analytics.totalQuestions} AI questions
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>Recent Reviewers</Text>
+            <TouchableOpacity activeOpacity={0.7} onPress={onOpenReviewers}>
+              <Text style={styles.viewAll}>View All</Text>
+            </TouchableOpacity>
+          </View>
+
+          {recentReviewers.length > 0 ? (
+            recentReviewers.map((reviewer) => (
+              <ReviewerCard
+                key={reviewer.id}
+                reviewer={reviewer}
+                onPress={() => onOpenReviewer?.(reviewer.id)}
+              />
+            ))
+          ) : (
+            <View style={styles.emptyReviewerCard}>
+              <Text style={styles.emptyReviewerTitle}>No saved reviewers yet</Text>
+              <Text style={styles.emptyReviewerText}>
+                Create your first reviewer and it will appear here automatically.
+              </Text>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={onCreateReviewer}
+                style={styles.emptyReviewerButton}>
+                <Text style={styles.emptyReviewerButtonText}>Create Reviewer</Text>
               </TouchableOpacity>
             </View>
+          )}
 
-            {recentReviewers.length > 0 ? (
-              recentReviewers.map((reviewer) => (
-                <ReviewerCard key={reviewer.id} reviewer={reviewer} />
-              ))
+          <View style={styles.weakCard}>
+            <View style={styles.weakHeader}>
+              <AlertTriangle size={18} color="#dc2626" />
+              <Text style={styles.weakTitle}>Weak Topics</Text>
+            </View>
+
+            <Text style={styles.weakSubtitle}>Focus on these to boost your readiness score.</Text>
+
+            {analytics.weakSubjects.length > 0 ? (
+              analytics.weakSubjects
+                .slice(0, 2)
+                .map((subject, index) => (
+                  <WeakTopicRow
+                    key={subject.id}
+                    title={subject.name}
+                    percentage={`${subject.averageMastery}%`}
+                    tone={index === 0 ? 'danger' : 'warning'}
+                  />
+                ))
             ) : (
-              <View style={styles.emptyReviewerCard}>
-                <Text style={styles.emptyReviewerTitle}>No saved reviewers yet</Text>
-                <Text style={styles.emptyReviewerText}>
-                  Create your first reviewer and it will appear here automatically.
-                </Text>
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  onPress={onCreateReviewer}
-                  style={styles.emptyReviewerButton}>
-                  <Text style={styles.emptyReviewerButtonText}>Create Reviewer</Text>
-                </TouchableOpacity>
-              </View>
+              <Text style={styles.noWeakText}>
+                {analytics.studiedCount === 0
+                  ? 'Take a quiz and your weak subjects will show here.'
+                  : 'No weak subjects right now. Keep it up.'}
+              </Text>
             )}
 
-            <View style={styles.weakCard}>
-              <View style={styles.weakHeader}>
-                <AlertTriangle size={18} color="#dc2626" />
-                <Text style={styles.weakTitle}>Weak Topics</Text>
-              </View>
-
-              <Text style={styles.weakSubtitle}>Focus on these to boost your readiness score.</Text>
-
-              {analytics.weakSubjects.length > 0 ? (
-                analytics.weakSubjects
-                  .slice(0, 2)
-                  .map((subject, index) => (
-                    <WeakTopicRow
-                      key={subject.id}
-                      title={subject.name}
-                      percentage={`${subject.averageMastery}%`}
-                      tone={index === 0 ? 'danger' : 'warning'}
-                    />
-                  ))
-              ) : (
-                <Text style={styles.noWeakText}>
-                  No weak subjects yet. Keep building reviewers.
-                </Text>
-              )}
-
-              <TouchableOpacity
-                style={styles.reviewNextButton}
-                activeOpacity={0.85}
-                onPress={onOpenWeakTopics}>
-                <Text style={styles.reviewNextText}>
-                  {analytics.weakSubjects[0]
-                    ? `Review ${analytics.weakSubjects[0].name}`
-                    : 'Open Progress'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        ) : null}
+            <TouchableOpacity
+              style={styles.reviewNextButton}
+              activeOpacity={0.85}
+              onPress={onOpenWeakTopics}>
+              <Text style={styles.reviewNextText}>
+                {analytics.weakSubjects[0]
+                  ? `Review ${analytics.weakSubjects[0].name}`
+                  : 'Open Progress'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </>
+      ) : null}
     </AppScreen>
   );
 }
@@ -264,14 +274,16 @@ function HomeDashboardSkeleton() {
   );
 }
 
-function ReviewerCard({ reviewer }: { reviewer: ReviewerRecord }) {
+function ReviewerCard({ reviewer, onPress }: { reviewer: ReviewerRecord; onPress: () => void }) {
   const accent = getReviewerAccent(reviewer);
   const progress = Math.min(100, Math.max(0, reviewer.masteryScore));
 
   return (
     <TouchableOpacity
       style={[styles.reviewerCard, { borderLeftColor: accent }]}
-      activeOpacity={0.85}>
+      accessibilityRole="button"
+      activeOpacity={0.85}
+      onPress={onPress}>
       <View style={styles.reviewerTop}>
         <View style={styles.subjectRow}>
           <BookOpen size={11} color="#64748b" />
@@ -294,7 +306,7 @@ function ReviewerCard({ reviewer }: { reviewer: ReviewerRecord }) {
             ]}
           />
         </View>
-        <Text style={styles.progressText}>{progress}%</Text>
+        <Text style={styles.progressText}>{isStudied(reviewer) ? `${progress}%` : 'New'}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -522,23 +534,23 @@ const styles = StyleSheet.create({
   chartRow: {
     alignItems: 'flex-end',
     flexDirection: 'row',
-    gap: 8,
+    gap: 6,
     height: 74,
-    justifyContent: 'center',
     marginTop: 12,
   },
   chartBar: {
     borderRadius: 2,
-    width: 18,
+    flex: 1,
   },
   daysRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 13,
+    gap: 6,
     marginTop: 8,
   },
   dayText: {
     color: '#64748b',
+    flex: 1,
+    textAlign: 'center',
     fontSize: 8,
     fontWeight: '800',
   },

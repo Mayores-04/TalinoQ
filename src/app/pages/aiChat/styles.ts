@@ -171,6 +171,11 @@ export const styles = StyleSheet.create({
     marginTop: 6,
     textAlign: 'center',
   },
+  promptScroll: {
+    // Keeps the row inside its parent, so extra chips scroll instead of overflowing.
+    alignSelf: 'stretch',
+    flexGrow: 0,
+  },
   promptRow: {
     gap: 8,
     paddingVertical: 8,

@@ -95,7 +95,9 @@ export function TqListRow({
         ) : null}
       </View>
 
-      {rightText ? <Text className="mr-2 text-xs font-semibold text-tq-muted">{rightText}</Text> : null}
+      {rightText ? (
+        <Text className="mr-2 text-xs font-semibold text-tq-muted">{rightText}</Text>
+      ) : null}
       <ChevronRight size={17} color="#94a3b8" />
     </TouchableOpacity>
   );

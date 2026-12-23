@@ -1,5 +1,5 @@
-import * as FileSystem from 'expo-file-system';
 import { firebaseAuth } from '@/lib/firebase';
+import { readFileAsBase64 } from '@/lib/localFiles';
 
 export type RemotePdfExtractionResult = {
   diagnostics?: {
@@ -41,9 +41,7 @@ export async function extractPdfTextFromLocal(input: {
   let base64 = '';
 
   try {
-    base64 = await FileSystem.readAsStringAsync(input.uri, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
+    base64 = await readFileAsBase64(input.uri);
   } catch (error) {
     return {
       diagnostics: { method: 'base64' },
@@ -86,16 +84,27 @@ async function requestPdfExtraction(body: {
     };
   }
 
-  const token = await currentUser.getIdToken();
-  const endpoint = new URL('/extract-pdf', proxyUrl);
-  const response = await fetch(endpoint.toString(), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+
+  try {
+    const token = await currentUser.getIdToken();
+    response = await fetch(`${proxyUrl.replace(/\/+$/, '')}/extract-pdf`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    // The file itself can still be saved, so report this as a warning.
+    return {
+      text: '',
+      diagnostics: { method: body.base64 ? 'base64' : 'fileUrl' },
+      warning: 'PDF saved, but the text extraction service could not be reached.',
+    };
+  }
+
   const payload = await readPdfExtractionPayload(response);
 
   if (!response.ok) {

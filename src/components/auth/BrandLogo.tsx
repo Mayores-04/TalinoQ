@@ -17,7 +17,8 @@ export function BrandLogo({ compact = false, showMascot = true }: BrandLogoProps
           }>
           <Image
             source={require('../../../assets/LightModeAppLogo.png')}
-            className={compact ? 'h-14 w-14' : 'h-28 w-28'}
+            // Web sets the image's natural size inline, which overrides size classes.
+            style={compact ? { height: 56, width: 56 } : { height: 112, width: 112 }}
             resizeMode="contain"
           />
         </View>
@@ -39,7 +40,7 @@ export function HorizontalLogo() {
     <View className="h-[58px] w-[72px] items-center justify-center bg-tq-surface">
       <Image
         source={require('../../../assets/LightModeHorizontalLockupLogo.png')}
-        className="h-[54px] w-[82px]"
+        style={{ height: 54, width: 82 }}
         resizeMode="contain"
       />
     </View>

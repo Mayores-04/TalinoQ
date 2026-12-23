@@ -17,6 +17,7 @@ export function PromptChips({ prompts, onPress }: PromptChipsProps) {
       horizontal
       keyboardShouldPersistTaps="handled"
       showsHorizontalScrollIndicator={false}
+      style={styles.promptScroll}
       contentContainerStyle={styles.promptRow}>
       {prompts.map((prompt) => (
         <TouchableOpacity

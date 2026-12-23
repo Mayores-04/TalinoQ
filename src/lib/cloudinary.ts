@@ -1,3 +1,5 @@
+import { appendFileToForm } from '@/lib/localFiles';
+
 export type CloudinaryUploadResourceType = 'image' | 'video' | 'raw';
 
 export type CloudinaryUploadResult = {
@@ -42,13 +44,6 @@ function getCloudinaryErrorMessage(payload: unknown) {
   return 'Cloudinary upload failed.';
 }
 
-export function getCloudinaryConfigStatus() {
-  return {
-    cloudName,
-    hasUploadPreset: Boolean(uploadPreset),
-  };
-}
-
 export async function uploadLearningMaterialToCloudinary({
   contentType,
   fileName,
@@ -72,11 +67,11 @@ export async function uploadLearningMaterialToCloudinary({
 
   const formData = new FormData();
 
-  formData.append('file', {
+  await appendFileToForm(formData, 'file', {
     name: fileName,
     type: contentType ?? 'application/octet-stream',
     uri,
-  } as unknown as Blob);
+  });
   formData.append('upload_preset', uploadPreset);
   formData.append('folder', folder);
 

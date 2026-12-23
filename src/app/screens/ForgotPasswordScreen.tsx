@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
+import { getAuthErrorMessage } from '@/lib/authErrors';
 import { ArrowLeft, ArrowRight, Mail } from 'lucide-react-native';
 
 import { AuthShell, ScreenFooter } from '@/components/auth/AuthShell';
@@ -35,7 +36,7 @@ export function ForgotPasswordScreen({ onLogin }: ForgotPasswordScreenProps) {
       setMessage('Reset link sent. Check your inbox for the next step.');
     } catch (error) {
       setTone('error');
-      setMessage(error instanceof Error ? error.message : 'Unable to send reset link right now.');
+      setMessage(getAuthErrorMessage(error, 'Unable to send reset link right now.'));
     } finally {
       setIsBusy(false);
     }

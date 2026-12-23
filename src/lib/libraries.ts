@@ -193,16 +193,6 @@ export function getCachedLibraries() {
   return cachedLibraries;
 }
 
-export async function fetchLibraries() {
-  const userId = getLibraryUserId();
-  const snapshot = await getDocs(librariesCollection(userId));
-
-  const libraries = sortLibraries(snapshot.docs.map(mapLibraryDocument));
-  cachedLibrariesUserId = userId;
-  cachedLibraries = libraries;
-  return libraries;
-}
-
 export async function createLibrary(input: CreateLibraryInput) {
   const userId = getLibraryUserId();
   const draft = validateLibraryInput(input);

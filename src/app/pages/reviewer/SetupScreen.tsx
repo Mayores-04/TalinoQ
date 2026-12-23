@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Info, Search, FileCheck2, Bot, Settings2, Sparkles } from 'lucide-react-native';
 import { FlowHeader, Field, SectionTitle, Segmented, Stepper, SummaryRow } from './reviewerCommon';
 import { styles } from './reviewerStyles';
+import { MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
 import { type LibraryRecord } from '@/lib/libraries';
 
 type SetupScreenProps = {
@@ -32,6 +33,8 @@ type SetupScreenProps = {
   onSubjectChange: (subject: string) => void;
   onTitleChange: (title: string) => void;
   onAddDocument: () => void;
+  onApplyRecommendedMix: () => void;
+  attachedCount: number;
 };
 
 export default function SetupScreen({
@@ -55,6 +58,8 @@ export default function SetupScreen({
   onSubjectChange,
   onTitleChange,
   onAddDocument,
+  onApplyRecommendedMix,
+  attachedCount,
 }: SetupScreenProps) {
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
@@ -105,7 +110,7 @@ export default function SetupScreen({
           <TextInput
             value={subject}
             onChangeText={onSubjectChange}
-            placeholder="Search subject..."
+            placeholder="Type or pick a subject"
             placeholderTextColor="#94a3b8"
             style={styles.searchInput}
           />
@@ -130,7 +135,11 @@ export default function SetupScreen({
           onPress={onAddDocument}
           style={[styles.primaryButton, { marginTop: 12 }]}>
           <FileCheck2 size={16} color="#ffffff" />
-          <Text style={styles.primaryButtonText}>Add Learning Materials</Text>
+          <Text style={styles.primaryButtonText}>
+            {attachedCount > 0
+              ? `Learning Materials (${attachedCount} attached)`
+              : 'Add Learning Materials'}
+          </Text>
         </TouchableOpacity>
 
         <Text style={styles.fieldLabel}>Folder / Category</Text>
@@ -160,7 +169,7 @@ export default function SetupScreen({
           title="Question Configuration"
         />
         <View style={styles.configList}>
-          {questions.map((item: any) => (
+          {questions.map((item) => (
             <View key={item.id} style={styles.configRow}>
               <View style={styles.configText}>
                 <Text style={styles.configTitle}>{item.title}</Text>
@@ -180,24 +189,29 @@ export default function SetupScreen({
             <Bot size={17} color="#dffcf9" />
             <Text style={styles.guidanceTitle}>AI Guidance</Text>
           </View>
-          <Text style={styles.guidanceText}>
-            {guidanceText}
-          </Text>
+          <Text style={styles.guidanceText}>{guidanceText}</Text>
           <TouchableOpacity
             activeOpacity={0.82}
-            onPress={() => onQuestionCountChange('identification', 10)}
+            onPress={onApplyRecommendedMix}
             style={styles.guidanceButton}>
-            <Text style={styles.guidanceButtonText}>Apply Optimized Mix</Text>
+            <Text style={styles.guidanceButtonText}>Apply Recommended Mix</Text>
           </TouchableOpacity>
         </View>
 
         <Text style={styles.compositionLabel}>Reviewer Composition</Text>
         <View style={styles.compositionCard}>
-          <SummaryRow label="Estimated Items" value={`${estimatedItems}`} />
+          <SummaryRow
+            label="Total Items"
+            value={`${estimatedItems} of ${MAX_REVIEWER_ITEMS} max`}
+          />
           <SummaryRow label="Difficulty Level" value={difficulty} />
         </View>
 
-        <TouchableOpacity activeOpacity={0.86} onPress={onGenerate} style={styles.primaryButton}>
+        <TouchableOpacity
+          activeOpacity={0.86}
+          disabled={estimatedItems === 0}
+          onPress={onGenerate}
+          style={[styles.primaryButton, estimatedItems === 0 && styles.disabledButton]}>
           <Sparkles size={16} color="#ffffff" />
           <Text style={styles.primaryButtonText}>Generate Reviewer</Text>
         </TouchableOpacity>

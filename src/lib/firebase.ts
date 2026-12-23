@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { initializeApp, getApp, getApps, type FirebaseApp } from 'firebase/app';
 import {
+  connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
   getReactNativePersistence,
@@ -16,13 +17,13 @@ import {
   type User,
 } from 'firebase/auth';
 import {
+  connectFirestoreEmulator,
   doc,
-  getDoc,
   getFirestore,
   onSnapshot,
+  runTransaction,
   serverTimestamp,
   setDoc,
-  updateDoc,
   type Firestore,
 } from 'firebase/firestore';
 
@@ -57,12 +58,23 @@ if (isFirebaseConfigured) {
   } catch {
     firebaseAuth = getAuth(firebaseApp);
   }
+
+  const emulatorHost = process.env.EXPO_PUBLIC_FIREBASE_EMULATOR_HOST?.trim();
+
+  if (emulatorHost) {
+    try {
+      connectAuthEmulator(firebaseAuth, `http://${emulatorHost}:9099`, { disableWarnings: true });
+      connectFirestoreEmulator(firebaseDb, emulatorHost, 8080);
+    } catch {
+      // Already connected, which happens after a hot reload.
+    }
+  }
 }
 
 const requireAuth = () => {
   if (!firebaseAuth) {
     throw new Error(
-      'Firebase is missing EXPO_PUBLIC_FIREBASE_API_KEY. Copy the API key from google-services.json or Firebase app settings.'
+      'Firebase is missing EXPO_PUBLIC_FIREBASE_API_KEY. Copy .env.example to .env, add your Firebase app settings, then restart Expo.'
     );
   }
 
@@ -77,11 +89,6 @@ export type UserProfile = {
   photoURL: string | null;
   plan: string;
   track: string;
-  levelTitle: string;
-  xp: number;
-  xpGoal: number;
-  studyStreak: number;
-  rankLabel: string;
   lastSyncedAt?: string;
 };
 
@@ -111,11 +118,6 @@ function getFallbackUserProfile(user: User): UserProfile {
     photoURL: user.photoURL ?? null,
     plan: user.isAnonymous ? 'Guest Plan' : 'Free Plan',
     track: 'Academic Scholar',
-    levelTitle: 'Level 12 Master',
-    xp: 8450,
-    xpGoal: 10000,
-    studyStreak: 12,
-    rankLabel: 'Top 5%',
   };
 }
 
@@ -131,10 +133,6 @@ function readOptionalString(value: unknown, fallback?: string) {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback;
 }
 
-function readNumber(value: unknown, fallback: number) {
-  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-}
-
 function normalizeUserProfile(user: User, data?: Record<string, unknown>): UserProfile {
   const fallback = getFallbackUserProfile(user);
   const displayName = readString(data?.displayName, fallback.displayName);
@@ -147,11 +145,6 @@ function normalizeUserProfile(user: User, data?: Record<string, unknown>): UserP
     photoURL: readNullableString(data?.photoURL, fallback.photoURL),
     plan: readString(data?.plan, fallback.plan),
     track: readString(data?.track, fallback.track),
-    levelTitle: readString(data?.levelTitle, fallback.levelTitle),
-    xp: readNumber(data?.xp, fallback.xp),
-    xpGoal: readNumber(data?.xpGoal, fallback.xpGoal),
-    studyStreak: readNumber(data?.studyStreak, fallback.studyStreak),
-    rankLabel: readString(data?.rankLabel, fallback.rankLabel),
     lastSyncedAt: readOptionalString(data?.lastSyncedAt),
   };
 }
@@ -166,28 +159,28 @@ export function subscribeToUserProfile(user: User, onProfile: (profile: UserProf
 
   const profileRef = doc(firebaseDb, 'users', user.uid);
 
-  getDoc(profileRef)
-    .then(async (snapshot) => {
-      if (snapshot.exists()) {
-        await updateDoc(profileRef, {
-          displayName: getDisplayName(user),
-          email: user.email ?? fallback.email,
-          firstName: getFirstName(getDisplayName(user), user.email),
-          photoURL: user.photoURL ?? null,
-          updatedAt: serverTimestamp(),
-        });
-        return;
-      }
+  // A transaction, so creating the profile cannot overwrite the name saved by registration.
+  runTransaction(firebaseDb, async (transaction) => {
+    const snapshot = await transaction.get(profileRef);
 
-      await setDoc(profileRef, {
-        ...fallback,
-        createdAt: serverTimestamp(),
+    if (snapshot.exists()) {
+      transaction.update(profileRef, {
+        // Names are edited in the app, so signing in must not overwrite them.
+        email: user.email ?? fallback.email,
+        photoURL: user.photoURL ?? null,
         updatedAt: serverTimestamp(),
       });
-    })
-    .catch(() => {
-      onProfile(fallback);
+      return;
+    }
+
+    transaction.set(profileRef, {
+      ...getFallbackUserProfile(user),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
+  }).catch(() => {
+    // Offline: the snapshot listener below still serves the cached profile.
+  });
 
   return onSnapshot(
     profileRef,
@@ -245,7 +238,18 @@ export async function markUserProfileSynced(user: User) {
 export async function registerWithEmail(name: string, email: string, password: string) {
   const auth = requireAuth();
   const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  await updateProfile(credential.user, { displayName: name.trim() });
+  const displayName = name.trim();
+  await updateProfile(credential.user, { displayName });
+
+  // The auth listener can create the profile before the name is set, so save it here too.
+  if (firebaseDb) {
+    await setDoc(
+      doc(firebaseDb, 'users', credential.user.uid),
+      { displayName, firstName: getFirstName(displayName), updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+  }
+
   return credential.user;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -6,13 +6,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrandLogo } from '@/components/auth/BrandLogo';
 
 type SplashScreenProps = {
+  /** Keeps the splash up until the saved session has loaded. */
+  isReady: boolean;
   onDone: () => void;
 };
 
-export function SplashScreen({ onDone }: SplashScreenProps) {
+export function SplashScreen({ isReady, onDone }: SplashScreenProps) {
   const progress = useRef(new Animated.Value(0)).current;
   const opacity = useRef(new Animated.Value(1)).current;
   const didFinish = useRef(false);
+  const [introDone, setIntroDone] = useState(false);
 
   const beginExit = useCallback(() => {
     if (didFinish.current) {
@@ -21,40 +24,38 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
 
     didFinish.current = true;
 
-    Animated.parallel([
-      Animated.timing(opacity, {
-        duration: 2000,
-        toValue: 0,
-        useNativeDriver: true,
-      }),
-    ]).start(({ finished }) => {
-      if (finished) {
-        onDone();
-      }
-    });
+    Animated.timing(opacity, {
+      duration: 250,
+      toValue: 0,
+      useNativeDriver: true,
+    }).start(() => onDone());
   }, [onDone, opacity]);
 
   useEffect(() => {
     const animation = Animated.timing(progress, {
-      duration: 3000,
+      duration: 1000,
       toValue: 1,
       useNativeDriver: false,
     });
 
     animation.start(({ finished }) => {
       if (finished) {
-        beginExit();
+        setIntroDone(true);
       }
     });
 
     return () => {
       animation.stop();
     };
-  }, [beginExit, progress]);
+  }, [progress]);
 
-  const handleSkip = () => {
-    beginExit();
-  };
+  useEffect(() => {
+    if (introDone && isReady) {
+      beginExit();
+    }
+  }, [beginExit, introDone, isReady]);
+
+  const handleSkip = () => setIntroDone(true);
 
   const width = progress.interpolate({
     inputRange: [0, 1],

@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   RefreshControl,
   ScrollView,
@@ -28,6 +27,8 @@ import {
 import { AppScreen } from '@/components/layout/AppScreen';
 import { LoadingSkeleton } from '@/components/app/LoadingSkeleton';
 import { usePullToRefresh } from '@/hooks/usePullToRefresh';
+import { isStudied } from '@/lib/studyAnalytics';
+import { showAlert } from '@/lib/dialogs';
 import {
   createLibrary,
   deleteLibrary,
@@ -45,12 +46,10 @@ import {
   type ReviewerRecord,
   type ReviewerStatus,
 } from '@/lib/reviewers';
-import {
-  ReviewerStudyPage,
-  type ReviewerStudyMode,
-} from '@/app/pages/reviewer/ReviewerStudyPage';
+import { ReviewerStudyPage, type ReviewerStudyMode } from '@/app/pages/reviewer/ReviewerStudyPage';
 
 type ReviewersPageProps = {
+  initialReviewerId?: string | null;
   onBack?: () => void;
   onCreateReviewer?: () => void;
   onOpenHome?: () => void;
@@ -71,6 +70,7 @@ const filters = ['All', 'Libraries', 'Recent', 'With Materials', 'Exported'];
 const libraryColors: LibraryColor[] = ['#004f4c', '#007a80', '#020a68', '#7c3aed', '#ee845e'];
 
 export function ReviewersPage({
+  initialReviewerId,
   onCreateReviewer,
   onOpenCreate,
   onStudyModeChange,
@@ -81,7 +81,9 @@ export function ReviewersPage({
   const [activeFilter, setActiveFilter] = useState(filters[0]);
   const [libraries, setLibraries] = useState<LibraryRecord[]>(() => cachedLibraries ?? []);
   const [reviewers, setReviewers] = useState<ReviewerRecord[]>(() => cachedReviewers ?? []);
-  const [selectedReviewer, setSelectedReviewer] = useState<ReviewerRecord | null>(null);
+  const [selectedReviewer, setSelectedReviewer] = useState<ReviewerRecord | null>(
+    () => cachedReviewers?.find((reviewer) => reviewer.id === initialReviewerId) ?? null
+  );
   const [studyReviewer, setStudyReviewer] = useState<ReviewerRecord | null>(null);
   const [studyMode, setStudyMode] = useState<ReviewerStudyMode>('quiz');
   const [selectedLibrary, setSelectedLibrary] = useState<LibraryRecord | null>(null);
@@ -596,7 +598,7 @@ function ReviewerCard({
           />
         </View>
         <Text style={[styles.statusText, { color: accent }]}>
-          {reviewer.status === 'Exported' ? 'Exported' : `${progress}% Mastered`}
+          {isStudied(reviewer) ? `${progress}% Mastered` : 'Not studied yet'}
         </Text>
       </View>
     </TouchableOpacity>
@@ -636,10 +638,10 @@ function LibraryModal({
     try {
       if (library) {
         await updateLibrary(library.id, { color, description, name });
-        Alert.alert('Library updated', `${name.trim()} was saved.`);
+        showAlert('Library updated', `${name.trim()} was saved.`);
       } else {
         await createLibrary({ color, description, name });
-        Alert.alert('Library created', `${name.trim()} is ready for reviewers.`);
+        showAlert('Library created', `${name.trim()} is ready for reviewers.`);
       }
 
       onClose();
@@ -656,29 +658,25 @@ function LibraryModal({
       return;
     }
 
-    Alert.alert(
-      'Delete library?',
-      `${library.name} can only be deleted when it has no reviewers.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            setBusy(true);
-            setErrorMessage(null);
-            try {
-              await deleteLibrary(library.id);
-              onClose();
-            } catch (error) {
-              setErrorMessage(error instanceof Error ? error.message : 'Delete failed.');
-            } finally {
-              setBusy(false);
-            }
-          },
+    showAlert('Delete library?', `${library.name} can only be deleted when it has no reviewers.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          setErrorMessage(null);
+          try {
+            await deleteLibrary(library.id);
+            onClose();
+          } catch (error) {
+            setErrorMessage(error instanceof Error ? error.message : 'Delete failed.');
+          } finally {
+            setBusy(false);
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
 
   return (
@@ -809,7 +807,7 @@ function ReviewerManagerModal({
       const updated = await updateReviewer(reviewer.id, {
         title,
         subject,
-        category: selectedLibrary?.name ?? category,
+        category,
         difficulty: reviewer.difficulty,
         questionCounts: reviewer.questionCounts,
         libraryId: selectedLibrary?.id ?? null,
@@ -820,9 +818,9 @@ function ReviewerManagerModal({
         status,
       });
       onUpdated(updated);
-      Alert.alert('Reviewer updated', `${updated.title} was saved.`);
+      showAlert('Reviewer updated', `${updated.title} was saved.`);
     } catch (error) {
-      Alert.alert(
+      showAlert(
         'Update failed',
         error instanceof Error ? error.message : 'Please try again in a moment.'
       );
@@ -832,7 +830,7 @@ function ReviewerManagerModal({
   };
 
   const confirmDelete = () => {
-    Alert.alert('Delete reviewer?', `${reviewer.title} will be removed from your library.`, [
+    showAlert('Delete reviewer?', `${reviewer.title} will be removed from your library.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete',
@@ -843,7 +841,7 @@ function ReviewerManagerModal({
             await deleteReviewer(reviewer.id);
             onDeleted();
           } catch (error) {
-            Alert.alert(
+            showAlert(
               'Delete failed',
               error instanceof Error ? error.message : 'Please try again in a moment.'
             );

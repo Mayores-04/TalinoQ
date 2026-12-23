@@ -78,7 +78,8 @@ export function materialFromAttachment(
     sourceType:
       attachment.fileType === 'image' ||
       attachment.fileType === 'pdf' ||
-      attachment.fileType === 'docx'
+      attachment.fileType === 'docx' ||
+      attachment.fileType === 'text'
         ? attachment.fileType
         : 'unknown',
   } satisfies MaterialPreview;
@@ -155,7 +156,8 @@ export function getFriendlyAiError(error: unknown) {
       lowerMessage.includes('model is unavailable') ||
       lowerMessage.includes('backend is not deployed') ||
       lowerMessage.includes('firebase') ||
-      lowerMessage.includes('reviewer')
+      lowerMessage.includes('reviewer') ||
+      lowerMessage.includes('too long')
     ) {
       return message;
     }
@@ -196,8 +198,9 @@ export function buildSaveMaterialQuestion(libraries: LibraryRecord[]) {
 
 export function buildMaterialContextPrompt(material: MaterialPreview, userText: string) {
   return [
-    'You are TalinoQ AI. Answer using the uploaded learning material context below.',
-    'If the context is insufficient, say what is missing and ask for clearer notes.',
+    'You are TalinoQ AI. Use the uploaded learning material below when it is relevant.',
+    'If the request is about the material but the text is insufficient, say what is missing.',
+    'If the request is unrelated to the material, answer it normally.',
     `File name: ${material.fileName ?? material.title}`,
     `File type: ${material.sourceType ?? material.mimeType ?? 'unknown'}`,
     `Saved library: ${material.libraryName ?? 'Not saved to a library yet'}`,
@@ -205,6 +208,9 @@ export function buildMaterialContextPrompt(material: MaterialPreview, userText: 
     `User request: ${userText}`,
   ].join('\n\n');
 }
+
+/** The chip that asks for a new subject, which must not become the subject's name. */
+export const CREATE_SUBJECT_OPTION = 'Create new subject';
 
 export function isMaterialQuestion(value: string) {
   const normalized = normalize(value);
@@ -241,8 +247,8 @@ export function getStepOptions({
 
   if (mode === 'saving_material') {
     return libraries.length > 0
-      ? [...libraries.slice(0, 8).map((library) => library.name), 'Create new subject', 'Cancel']
-      : ['General Study', 'Create new subject', 'Cancel'];
+      ? [...libraries.slice(0, 8).map((library) => library.name), CREATE_SUBJECT_OPTION, 'Cancel']
+      : ['General Study', CREATE_SUBJECT_OPTION, 'Cancel'];
   }
 
   if (step === 'select_library') {
@@ -329,7 +335,7 @@ export function getRevisionPrompt(step: CreationStep, libraries: LibraryRecord[]
   }
 
   if (step === 'content_source') {
-    return 'Do you want to paste notes, upload scanned text, type the content manually, or create from the topic only?';
+    return 'Do you want to paste notes, upload a file, type the content manually, or create from the topic only?';
   }
 
   if (step === 'format') {
@@ -375,9 +381,9 @@ export function buildQuestionCounts(format: ReviewerFormat): ReviewerQuestionCon
   }
 
   return [
-    { id: 'multiple-choice', title: 'Multiple Choice', subtitle: 'Standard questions', count: 15 },
+    { id: 'multiple-choice', title: 'Multiple Choice', subtitle: 'Standard questions', count: 10 },
     { id: 'identification', title: 'Identification', subtitle: 'Exact term matching', count: 5 },
-    { id: 'flashcards', title: 'Flashcards', subtitle: 'Active recall deck', count: 20 },
+    { id: 'flashcards', title: 'Flashcards', subtitle: 'Active recall deck', count: 5 },
   ];
 }
 
@@ -388,6 +394,11 @@ export function findLibrary(value: string, libraries: LibraryRecord[]) {
   }
 
   return libraries.find((library) => normalize(library.name) === normalized) ?? null;
+}
+
+/** Only materials saved to the account have an ID that a reviewer can link to. */
+export function getSavedMaterialId(material: MaterialPreview | null) {
+  return material && !/^(upload|attachment)-/.test(material.id) ? material.id : null;
 }
 
 export function isNoLibraryChoice(value: string) {
@@ -455,7 +466,10 @@ export function isCreateReviewerIntent(value: string) {
 
 export function isConfirmation(value: string) {
   const normalized = normalize(value);
-  return ['yes', 'y', 'create', 'save', 'confirm', 'go', 'do it', 'create it'].includes(normalized);
+  return (
+    ['yes', 'y', 'save', 'confirm', 'go', 'do it'].includes(normalized) ||
+    /^(yes,? )?create( it| now| (the |this )?reviewer)?[.!]?$/.test(normalized)
+  );
 }
 
 export function cleanText(value: string, fallback: string) {

@@ -6,11 +6,7 @@ import { subscribeToLibraries, type LibraryRecord } from '@/lib/libraries';
 import { subscribeToAllLearningMaterials, type MaterialPreview } from '@/lib/learningMaterials';
 import { subscribeToReviewers, type ReviewerRecord } from '@/lib/reviewers';
 import { buildCalculatedStudyContext } from '@/lib/studyAnalytics';
-import {
-  buildAppNotifications,
-  type AppNotification,
-  type AppNotificationRoute,
-} from '@/lib/appNotifications';
+import { buildAppNotifications, type AppNotification } from '@/lib/appNotifications';
 
 // External listeners to notify the hook when a notification ID is marked read
 const externalReadListeners = new Set<(id: string) => void>();
@@ -163,7 +159,7 @@ export function useLiveNotifications(refreshToken = 0): LiveNotificationsState {
           } else {
             setReadIds({});
           }
-        } catch (err) {
+        } catch {
           setReadIds({});
         }
       })
@@ -257,7 +253,9 @@ export function useLiveNotifications(refreshToken = 0): LiveNotificationsState {
     notifications,
     unreadCount,
     summaryTitle:
-      unreadCount > 0 ? `${unreadCount} new study updates` : notificationState.summaryTitle,
+      unreadCount > 0
+        ? `${unreadCount} new study update${unreadCount === 1 ? '' : 's'}`
+        : notificationState.summaryTitle,
     summarySubtitle: notificationState.summarySubtitle,
     hasLoadedAll: Object.values(loadedFlags).every(Boolean),
     markAllAsRead,

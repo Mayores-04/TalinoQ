@@ -17,9 +17,7 @@ export function AuthTextField({
 }: AuthTextFieldProps) {
   return (
     <View className="w-full">
-      {label ? (
-        <Text className="mb-2 text-[13px] font-bold text-tq-body">{label}</Text>
-      ) : null}
+      {label ? <Text className="mb-2 text-[13px] font-bold text-tq-body">{label}</Text> : null}
 
       <View
         className={`h-[54px] w-full flex-row items-center rounded-2xl border bg-tq-page px-[14px] ${
