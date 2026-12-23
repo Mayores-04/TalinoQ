@@ -5,6 +5,11 @@ import { NativeModules, Platform } from 'react-native';
 import type { MaterialSourceType } from '@/lib/learningMaterials';
 import { readFileAsBase64 } from '@/lib/localFiles';
 
+const UNREADABLE_PHOTO_MESSAGE =
+  'The photo is saved, but no text could be read from it. Try again closer, in good light, with the page flat.';
+const UNREADABLE_DOCX_MESSAGE =
+  'The file is saved, but no text could be read from it. Try saving it as a PDF or a new DOCX file.';
+
 export type OcrResult = {
   text: string;
   sourceType: MaterialSourceType;
@@ -59,16 +64,13 @@ export async function extractTextFromImage(uri: string): Promise<OcrResult> {
     return {
       text,
       sourceType: 'image',
-      warning: text ? undefined : 'No readable text was found. You can edit it manually.',
+      warning: text ? undefined : UNREADABLE_PHOTO_MESSAGE,
     };
-  } catch (error) {
+  } catch {
     return {
       text: '',
       sourceType: 'image',
-      warning:
-        error instanceof Error
-          ? error.message
-          : 'OCR failed on this image. You can paste the text manually.',
+      warning: UNREADABLE_PHOTO_MESSAGE,
     };
   }
 }
@@ -83,7 +85,7 @@ export async function extractTextFromDocx(uri: string): Promise<OcrResult> {
       return {
         text: '',
         sourceType: 'docx',
-        warning: 'Unable to read DOCX contents. Please paste or edit the text manually.',
+        warning: UNREADABLE_DOCX_MESSAGE,
       };
     }
 
@@ -92,16 +94,13 @@ export async function extractTextFromDocx(uri: string): Promise<OcrResult> {
     return {
       text,
       sourceType: 'docx',
-      warning: text ? undefined : 'No readable text was found. You can edit it manually.',
+      warning: text ? undefined : UNREADABLE_DOCX_MESSAGE,
     };
-  } catch (error) {
+  } catch {
     return {
       text: '',
       sourceType: 'docx',
-      warning:
-        error instanceof Error
-          ? error.message
-          : 'DOCX extraction failed. You can paste the text manually.',
+      warning: UNREADABLE_DOCX_MESSAGE,
     };
   }
 }

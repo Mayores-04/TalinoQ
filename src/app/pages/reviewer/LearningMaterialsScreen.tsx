@@ -27,15 +27,21 @@ import {
   saveLearningMaterialFileRecord,
   saveLearningMaterialLink,
   subscribeToLearningMaterials,
-  updateLearningMaterial,
   type FileMaterialKind,
   type MaterialPreview,
 } from '../../../lib/learningMaterials';
 import { showAlert } from '@/lib/dialogs';
-import { extractPickedMaterialText, SUPPORTED_MATERIAL_TYPES } from '@/lib/materialExtraction';
-import { extractPdfTextFromRemote } from '@/lib/pdfExtraction';
+import { getErrorMessage } from '@/lib/errorMessages';
+import {
+  extractPickedMaterialText,
+  formatFileSize,
+  SUPPORTED_MATERIAL_TYPES,
+} from '@/lib/materialExtraction';
 import { FlowHeader } from './reviewerCommon';
 import { styles } from './reviewerStyles';
+
+/** Keeps text sharp for reading while large phone photos stay under the upload limit. */
+const PHOTO_QUALITY = 0.7;
 
 export default function LearningMaterialsScreen({
   libraryId,
@@ -99,10 +105,7 @@ export default function LearningMaterialsScreen({
       await deleteLearningMaterial(item.id);
       onMaterialRemoved?.(item.id);
     } catch (error) {
-      showAlert(
-        'Remove failed',
-        error instanceof Error ? error.message : 'Please try again in a moment.'
-      );
+      showAlert('Remove failed', getErrorMessage(error));
     }
   };
 
@@ -151,32 +154,13 @@ export default function LearningMaterialsScreen({
       // From here the saved list shows it, with its real ID.
       onMaterialSaved?.(savedMaterial.id);
       dropPendingMaterial(id);
-      const remoteExtraction =
-        extraction.sourceType === 'pdf' && !extraction.extractedText
-          ? await extractPdfTextFromRemote(savedMaterial.remoteUrl)
-          : null;
-      const extractedText = remoteExtraction?.text || extraction.extractedText;
-      const extractionMessage = getReadableExtractionMessage({
-        localMessage: extraction.extractionMessage,
-        remoteWarning: remoteExtraction?.warning,
-        sourceType: extraction.sourceType,
-        text: extractedText,
-      });
-
-      if (remoteExtraction) {
-        await updateLearningMaterial(savedMaterial.id, {
-          extractedText,
-          status: extractedText ? 'Ready' : 'Saved',
-        });
-      }
-
       showAlert(
         'Material added',
-        extractedText
+        extraction.extractedText
           ? 'Your learning material is saved and readable by TalinoQ AI.'
-          : extractionMessage
+          : extraction.extractionMessage
       );
-    } catch (error: any) {
+    } catch (error) {
       updateMaterial(id, { status: 'Failed', subtitle: 'Upload failed' });
       throw error;
     } finally {
@@ -210,8 +194,8 @@ export default function LearningMaterialsScreen({
         title: asset.name ?? 'Document',
         subtitle: 'Document preview',
       });
-    } catch (error: any) {
-      showAlert('Document upload failed', error?.message ?? String(error));
+    } catch (error) {
+      showAlert('Document upload failed', getErrorMessage(error));
     }
   };
 
@@ -225,7 +209,7 @@ export default function LearningMaterialsScreen({
 
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
-        quality: 0.9,
+        quality: PHOTO_QUALITY,
       });
 
       if (result.canceled) {
@@ -239,11 +223,11 @@ export default function LearningMaterialsScreen({
         contentType: asset.mimeType,
         fileSize: asset.fileSize,
         kind: 'image',
-        title: asset.fileName ?? 'Image',
+        title: getPhotoTitle('Photo'),
         subtitle: 'Gallery preview',
       });
-    } catch (error: any) {
-      showAlert('Image upload failed', error?.message ?? String(error));
+    } catch (error) {
+      showAlert('Image upload failed', getErrorMessage(error));
     }
   };
 
@@ -257,7 +241,7 @@ export default function LearningMaterialsScreen({
 
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
-        quality: 0.9,
+        quality: PHOTO_QUALITY,
       });
 
       if (result.canceled) {
@@ -271,11 +255,11 @@ export default function LearningMaterialsScreen({
         contentType: asset.mimeType,
         fileSize: asset.fileSize,
         kind: 'camera',
-        title: asset.fileName ?? 'Camera capture',
+        title: getPhotoTitle('Camera photo'),
         subtitle: 'Camera preview',
       });
-    } catch (error: any) {
-      showAlert('Camera upload failed', error?.message ?? String(error));
+    } catch (error) {
+      showAlert('Camera upload failed', getErrorMessage(error));
     }
   };
 
@@ -300,8 +284,8 @@ export default function LearningMaterialsScreen({
       showAlert('Link saved', 'Your learning material link was added to the library.');
       setLinkTitle('');
       setLinkUrl('');
-    } catch (error: any) {
-      showAlert('Link save failed', error?.message ?? String(error));
+    } catch (error) {
+      showAlert('Link save failed', getErrorMessage(error));
     } finally {
       setBusy(false);
     }
@@ -445,6 +429,7 @@ export default function LearningMaterialsScreen({
                   key={item.id}
                   item={item}
                   attached={selectedIds.includes(item.id)}
+                  pending={pendingMaterials.includes(item)}
                   onToggleAttached={
                     pendingMaterials.includes(item)
                       ? undefined
@@ -476,32 +461,24 @@ export default function LearningMaterialsScreen({
   );
 }
 
-function getReadableExtractionMessage({
-  localMessage,
-  remoteWarning,
-  sourceType,
-  text,
-}: {
-  localMessage: string;
-  remoteWarning?: string;
-  sourceType?: string;
-  text?: string;
-}) {
-  if (text?.trim()) {
-    return sourceType === 'pdf'
-      ? 'I extracted readable text from this PDF.'
-      : 'I extracted readable text from this material.';
+function getPhotoTitle(label: string) {
+  const time = new Date().toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  return `${label}, ${time}`;
+}
+
+function getMaterialDetails(item: MaterialPreview) {
+  if (item.kind === 'link') {
+    return item.url ?? 'Link';
   }
 
-  if (sourceType === 'pdf' && remoteWarning?.toLowerCase().includes('download')) {
-    return 'PDF saved. I could not extract selectable text yet, so try a clearer PDF or paste notes for better AI questions.';
-  }
-
-  return (
-    remoteWarning ||
-    localMessage ||
-    'Material saved, but no readable text was extracted from it yet.'
-  );
+  const size = item.fileSize ? `${formatFileSize(item.fileSize)} - ` : '';
+  return `${size}${item.extractedText ? 'Text found' : 'No readable text'}`;
 }
 
 function SwipeableMaterialPreview({
@@ -509,9 +486,11 @@ function SwipeableMaterialPreview({
   item,
   onRemove,
   onToggleAttached,
+  pending,
 }: {
   attached: boolean;
   item: MaterialPreview;
+  pending: boolean;
   onToggleAttached?: () => void;
   onRemove: () => void;
 }) {
@@ -597,13 +576,8 @@ function SwipeableMaterialPreview({
             {item.title}
           </Text>
           <Text style={styles.materialsPreviewMeta} numberOfLines={2}>
-            {item.subtitle}
+            {pending ? item.subtitle : getMaterialDetails(item)}
           </Text>
-          {(item.url ?? item.remoteUrl) && (item.url ?? item.remoteUrl) !== item.subtitle ? (
-            <Text style={styles.materialsPreviewUrl} numberOfLines={1}>
-              {item.url ?? item.remoteUrl}
-            </Text>
-          ) : null}
         </View>
 
         {onToggleAttached ? (
