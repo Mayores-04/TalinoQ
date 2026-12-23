@@ -9,6 +9,7 @@ import {
   getExportFileName,
   type ReviewerDocumentInput,
 } from '@/lib/reviewerDocument';
+import { downloadOnWeb, prepareShareTarget, shareFile } from '@/lib/shareFile';
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
@@ -25,31 +26,28 @@ export async function exportReviewerFile(input: ReviewerDocumentInput) {
     if (isPdf) {
       await printHtmlOnWeb(buildReviewerHtml(input));
     } else {
-      downloadOnWeb(await buildReviewerDocx(input), fileName);
+      downloadOnWeb({ base64: await buildReviewerDocx(input), fileName, mimeType: DOCX_MIME });
     }
     return fileName;
   }
 
-  if (!(await Sharing.isAvailableAsync())) {
-    throw new Error('Sharing files is not available on this device.');
-  }
-
-  const target = `${FileSystem.cacheDirectory}${encodeURIComponent(fileName)}`;
-  await FileSystem.deleteAsync(target, { idempotent: true });
-
-  if (isPdf) {
-    const { uri } = await Print.printToFileAsync({ html: buildReviewerHtml(input) });
-    await FileSystem.moveAsync({ from: uri, to: target });
-  } else {
-    await FileSystem.writeAsStringAsync(target, await buildReviewerDocx(input), {
-      encoding: FileSystem.EncodingType.Base64,
+  if (!isPdf) {
+    await shareFile({
+      base64: await buildReviewerDocx(input),
+      fileName,
+      mimeType: DOCX_MIME,
+      UTI: 'org.openxmlformats.wordprocessingml.document',
     });
+    return fileName;
   }
 
+  const target = await prepareShareTarget(fileName);
+  const { uri } = await Print.printToFileAsync({ html: buildReviewerHtml(input) });
+  await FileSystem.moveAsync({ from: uri, to: target });
   await Sharing.shareAsync(target, {
     dialogTitle: fileName,
-    mimeType: isPdf ? 'application/pdf' : DOCX_MIME,
-    UTI: isPdf ? 'com.adobe.pdf' : 'org.openxmlformats.wordprocessingml.document',
+    mimeType: 'application/pdf',
+    UTI: 'com.adobe.pdf',
   });
 
   return fileName;
@@ -69,13 +67,4 @@ function printHtmlOnWeb(html: string) {
     frame.srcdoc = html;
     document.body.appendChild(frame);
   });
-}
-
-function downloadOnWeb(base64: string, fileName: string) {
-  const link = document.createElement('a');
-  link.href = `data:${DOCX_MIME};base64,${base64}`;
-  link.download = fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
 }

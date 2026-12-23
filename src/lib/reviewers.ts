@@ -362,7 +362,7 @@ export function validateReviewerDraft(input: CreateReviewerInput) {
   };
 }
 
-function mapReviewerDocument(
+export function mapReviewerDocument(
   snapshot: QueryDocumentSnapshot<DocumentData> | DocumentSnapshot<DocumentData>
 ): ReviewerRecord {
   const data = snapshot.data() ?? {};

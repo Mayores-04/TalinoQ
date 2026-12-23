@@ -1,6 +1,7 @@
 import {
   deleteUser,
   EmailAuthProvider,
+  GoogleAuthProvider,
   reauthenticateWithCredential,
   signOut,
   type User,
@@ -8,13 +9,22 @@ import {
 import {
   collection,
   doc,
+  getDocFromServer,
   getDocsFromServer,
   writeBatch,
   type DocumentReference,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 
 import { firebaseAuth, firebaseDb } from '@/lib/firebase';
-import { confirmSave } from '@/lib/networkService';
+import type { AccountData, SavedDocument } from '@/lib/accountBackup';
+import {
+  canConfirmGoogleAccount,
+  forgetGoogleAccount,
+  requestGoogleIdToken,
+} from '@/lib/googleAccount';
+import { assertOnline, confirmSave } from '@/lib/networkService';
+import { mapReviewerDocument } from '@/lib/reviewers';
 
 /** Firestore accepts at most 500 changes at a time. */
 const BATCH_SIZE = 400;
@@ -38,7 +48,7 @@ export async function deleteAccount(user: User, password: string) {
       EmailAuthProvider.credential(user.email ?? '', password)
     );
   } else if (!user.isAnonymous && !signedInRecently(user)) {
-    throw new Error('For your security, sign out and sign in again, then delete your account.');
+    await confirmWithGoogle(user);
   }
 
   const references = await findUserDocuments(user.uid);
@@ -59,9 +69,64 @@ export async function deleteAccount(user: User, password: string) {
 
     await signOut(firebaseAuth);
   }
+
+  await forgetGoogleAccount();
 }
 
-async function findUserDocuments(userId: string) {
+/** Reads everything saved under the account straight from the server, for a backup. */
+export async function readAccountData(user: User): Promise<AccountData> {
+  if (!firebaseDb) {
+    throw new Error('Account services are not available right now.');
+  }
+
+  await assertOnline();
+  const { chats, messages, others, root } = await readUserDocuments(user.uid);
+  const profile = await getDocFromServer(root);
+
+  return {
+    profile: { email: user.email, ...profile.data() },
+    collections: Object.fromEntries(
+      USER_COLLECTIONS.map((name, index) => [name, others[index].docs.map(toSavedDocument)])
+    ),
+    chats: chats.docs.map((chat, index) => ({
+      ...toSavedDocument(chat),
+      messages: messages[index].docs.map(toSavedDocument),
+    })),
+    reviewers: others[USER_COLLECTIONS.indexOf('reviewers')].docs.map(mapReviewerDocument),
+  };
+}
+
+function toSavedDocument(snapshot: QueryDocumentSnapshot): SavedDocument {
+  return { id: snapshot.id, data: snapshot.data() };
+}
+
+async function confirmWithGoogle(user: User) {
+  const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
+
+  if (!canConfirmGoogleAccount || !webClientId) {
+    throw new Error('For your security, sign out and sign in again, then delete your account.');
+  }
+
+  // Forget the current choice first, so the account picker always opens.
+  await forgetGoogleAccount();
+  const idToken = await requestGoogleIdToken(webClientId);
+
+  if (!idToken) {
+    throw new Error('Choose your Google account to confirm. Nothing was deleted.');
+  }
+
+  try {
+    await reauthenticateWithCredential(user, GoogleAuthProvider.credential(idToken));
+  } catch (error) {
+    if ((error as { code?: string }).code === 'auth/user-mismatch') {
+      throw new Error('That is a different Google account. Nothing was deleted.');
+    }
+
+    throw error;
+  }
+}
+
+async function readUserDocuments(userId: string) {
   const root = doc(firebaseDb!, 'users', userId);
   const [chats, ...others] = await Promise.all(
     ['aiChats', ...USER_COLLECTIONS].map((name) => getDocsFromServer(collection(root, name)))
@@ -69,6 +134,12 @@ async function findUserDocuments(userId: string) {
   const messages = await Promise.all(
     chats.docs.map((chat) => getDocsFromServer(collection(chat.ref, 'messages')))
   );
+
+  return { chats, messages, others, root };
+}
+
+async function findUserDocuments(userId: string) {
+  const { chats, messages, others, root } = await readUserDocuments(userId);
   const references: DocumentReference[] = [...messages, chats, ...others].flatMap((snapshot) =>
     snapshot.docs.map((item) => item.ref)
   );
