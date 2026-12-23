@@ -36,7 +36,7 @@ export function AuthShell({
   const content = (
     <SafeAreaView className="flex-1" edges={['top', 'bottom']}>
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
         keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
         className="flex-1">
         <ScrollView

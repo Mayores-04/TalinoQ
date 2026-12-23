@@ -2,6 +2,7 @@ import React from 'react';
 import { Text, TextInput, TouchableOpacity, View, Switch } from 'react-native';
 import { ArrowLeft } from 'lucide-react-native';
 import { styles } from './reviewerStyles';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
 
 export function FlowHeader({
   title,
@@ -12,6 +13,8 @@ export function FlowHeader({
   subtitle: string;
   onBack: () => void;
 }) {
+  useHardwareBack(onBack);
+
   return (
     <View style={styles.flowHeader}>
       <TouchableOpacity

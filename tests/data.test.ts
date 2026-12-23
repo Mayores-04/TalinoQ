@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { resolveNextRoute } from '@/app/controllers/authFlowController';
+import { getBackRoute, resolveNextRoute } from '@/app/controllers/authFlowController';
 import { isSimilarAnswer } from '@/lib/answerMatching';
 import { buildAppNotifications } from '@/lib/appNotifications';
 import { getAuthErrorMessage } from '@/lib/authErrors';
@@ -220,5 +220,15 @@ describe('getAvailableTitle', () => {
     expect(getAvailableTitle('Biology Reviewer', ['biology reviewer', 'Biology Reviewer 2'])).toBe(
       'Biology Reviewer 3'
     );
+  });
+});
+
+describe('getBackRoute', () => {
+  it('goes back one screen, and leaves the app only from a top-level screen', () => {
+    expect(getBackRoute('profile')).toBe('settings');
+    expect(getBackRoute('register')).toBe('login');
+    expect(getBackRoute('create-reviewer')).toBe('home');
+    expect(getBackRoute('home')).toBeNull();
+    expect(getBackRoute('login')).toBeNull();
   });
 });

@@ -12,9 +12,10 @@ import { SplashScreen } from '@/app/screens/SplashScreen';
 import { ReviewersPage } from '@/app/pages/ReviewersPage';
 import { UserProfilePage } from '@/app/pages/UserProfilePage';
 import { SettingsPage } from './Settings';
-import { resolveNextRoute } from '@/app/controllers/authFlowController';
+import { getBackRoute, resolveNextRoute } from '@/app/controllers/authFlowController';
 import { useAuthSession } from '@/app/sessions/useAuthSession';
 import { AppChrome } from '@/components/app/AppChrome';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { showAlert } from '@/lib/dialogs';
 
 export type AuthRoute =
@@ -53,6 +54,16 @@ export function AuthFlow({ route, setRoute }: AuthFlowProps) {
     splashFinished,
     userProfile,
   } = useAuthSession();
+  useHardwareBack(() => {
+    const backRoute = getBackRoute(route);
+
+    if (!backRoute) {
+      return false;
+    }
+
+    setRoute(backRoute);
+  });
+
   const sessionLoaded = !checkingAuth && !checkingOnboarding;
   const isReady = splashFinished && sessionLoaded;
 

@@ -30,6 +30,7 @@ import {
 } from '@/lib/reviewers';
 import { isSimilarAnswer, normalizeAnswer } from '@/lib/answerMatching';
 import { getCorrectAnswer, getEnumerationAnswers, isMultipleChoice } from '@/lib/reviewerQuestions';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { showAlert } from '@/lib/dialogs';
 import { subscribeToNetworkStatus } from '@/lib/networkService';
 import { notifyNotificationRead } from '@/hooks/useLiveNotifications';
@@ -79,6 +80,7 @@ export function ReviewerStudyPage({
   onBack,
   reviewer,
 }: ReviewerStudyPageProps) {
+  useHardwareBack(onBack);
   const questions = reviewer.generatedQuestions;
   const availableTabs = useMemo(
     () => modeTabs.filter((tab) => getModeQuestions(questions, tab.mode).length > 0),

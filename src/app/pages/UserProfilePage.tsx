@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Image,
   Modal,
   RefreshControl,
@@ -297,7 +298,7 @@ export function UserProfilePage({
         transparent
         animationType="fade"
         onRequestClose={() => setPanelMode(null)}>
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{getPanelTitle(panelMode)}</Text>
 
@@ -364,7 +365,7 @@ export function UserProfilePage({
               <Text style={styles.modalSecondaryText}>Close</Text>
             </TouchableOpacity>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

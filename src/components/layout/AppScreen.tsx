@@ -44,7 +44,7 @@ export function AppScreen({
 
   const content = avoidKeyboard ? (
     <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior="padding"
       className="flex-1"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}>
       {body}

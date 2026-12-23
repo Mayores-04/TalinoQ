@@ -175,7 +175,6 @@ export function LoginScreen({ onForgotPassword, onRegister, onAuthenticated }: L
           </HStack>
 
           <Button action="secondary" variant="outline" onPress={handleGoogle} isDisabled={isBusy}>
-            <Text className="mr-1 text-sm font-bold tracking-[2px] text-teal-950">GOOGLE</Text>
             <ButtonText className="text-xs">Continue with Google</ButtonText>
           </Button>
 

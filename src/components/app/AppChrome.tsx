@@ -3,6 +3,7 @@ import {
   Animated,
   Image,
   Keyboard,
+  KeyboardAvoidingView,
   Modal,
   PanResponder,
   Pressable,
@@ -156,7 +157,10 @@ export function AppChrome({ children, currentRoute, hideHeader, onNavigate }: Ap
         </View>
       ) : null}
 
-      <View style={styles.content}>{children}</View>
+      {/* Android does not resize edge-to-edge screens for the keyboard, so make room for it here. */}
+      <KeyboardAvoidingView behavior="padding" style={styles.content}>
+        {children}
+      </KeyboardAvoidingView>
 
       {showBottomNav ? <AppBottomNav currentRoute={currentRoute} onNavigate={onNavigate} /> : null}
 

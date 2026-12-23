@@ -25,6 +25,7 @@ import {
 import SetupScreen from './reviewer/SetupScreen';
 import ExtractionScreen from './reviewer/ExtractionScreen';
 import LearningMaterialsScreen from './reviewer/LearningMaterialsScreen';
+import { useHardwareBack } from '@/hooks/useHardwareBack';
 import { exportReviewerFile } from '@/lib/reviewerExport';
 import { getAvailableTitle, getCorrectAnswer, MAX_REVIEWER_ITEMS } from '@/lib/reviewerQuestions';
 import { showAlert } from '@/lib/dialogs';
@@ -786,12 +787,14 @@ function QuestionGenerationScreen({
             }
           />
           <ProcessingRow
-            done={Boolean(extractionSummary?.detectedTopics.length)}
+            done={Boolean(extractionSummary)}
             title="Analyzing key topics"
             subtitle={
               extractionSummary?.detectedTopics.length
                 ? extractionSummary.detectedTopics.slice(0, 3).join(', ')
-                : 'Finding core concepts...'
+                : extractionSummary
+                  ? 'No source text to analyze'
+                  : 'Finding core concepts...'
             }
           />
           <ProcessingRow
@@ -1187,6 +1190,8 @@ function FlowHeader({
   subtitle: string;
   onBack: () => void;
 }) {
+  useHardwareBack(onBack);
+
   return (
     <View style={styles.flowHeader}>
       <TouchableOpacity

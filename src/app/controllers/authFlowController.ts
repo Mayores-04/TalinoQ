@@ -40,3 +40,21 @@ export function resolveNextRoute(args: {
 
   return null;
 }
+
+/** Where the Android Back button leads, or null when it should leave the app. */
+export function getBackRoute(route: AuthRoute): AuthRoute | null {
+  switch (route) {
+    case 'splash':
+    case 'onboarding':
+    case 'login':
+    case 'home':
+      return null;
+    case 'register':
+    case 'forgot-password':
+      return 'login';
+    case 'profile':
+      return 'settings';
+    default:
+      return 'home';
+  }
+}

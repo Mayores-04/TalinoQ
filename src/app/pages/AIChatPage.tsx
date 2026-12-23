@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform } from 'react-native';
+import { View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -1159,10 +1159,7 @@ export function AIChatPage({
 
   return (
     <SafeAreaView edges={['top']} style={styles.safeArea}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={0}
-        style={styles.keyboardArea}>
+      <View style={styles.keyboardArea}>
         <AIChatHeader
           currentChatTitle={currentChatTitle}
           draftTitle={draftTitle}
@@ -1208,7 +1205,7 @@ export function AIChatPage({
           onSendMessage={sendMessage}
           onStepChipPress={handleStepChip}
         />
-      </KeyboardAvoidingView>
+      </View>
 
       <ChatHistoryModal
         chats={chats}

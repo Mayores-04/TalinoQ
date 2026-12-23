@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   ActivityIndicator,
   Modal,
   RefreshControl,
@@ -681,7 +682,7 @@ function LibraryModal({
 
   return (
     <Modal animationType="slide" transparent visible={visible} onRequestClose={onClose}>
-      <View style={styles.modalScrim}>
+      <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
         <View style={styles.managerSheet}>
           <View style={styles.managerHeader}>
             <View>
@@ -756,7 +757,7 @@ function LibraryModal({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -855,7 +856,7 @@ function ReviewerManagerModal({
 
   return (
     <Modal animationType="slide" transparent visible={Boolean(reviewer)} onRequestClose={onClose}>
-      <View style={styles.modalScrim}>
+      <KeyboardAvoidingView behavior="padding" style={styles.modalScrim}>
         <View style={styles.managerSheet}>
           <View style={styles.managerHeader}>
             <View>
@@ -1005,7 +1006,7 @@ function ReviewerManagerModal({
             </TouchableOpacity>
           </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

@@ -5,3 +5,4 @@ web-build/
 android/
 ios/
 .wrangler/
+.claude/
