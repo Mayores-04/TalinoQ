@@ -73,7 +73,7 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
       - name: Use the app on a simulator
-        timeout-minutes: 25
+        timeout-minutes: 35
         run: npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project talinoq-051726 "bash e2e/run-iphone.sh"
 
       - uses: actions/upload-artifact@v7

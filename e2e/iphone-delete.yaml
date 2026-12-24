@@ -35,6 +35,8 @@ appId: com.company.TalinoQ
 - scrollUntilVisible:
     element: Delete My Account
 - tapOn: DELETE
+- waitForAnimationToEnd:
+    timeout: 4000
 # Maestro drops letters when it types fast into this field, so type one at a time.
 - inputText: D
 - inputText: E
@@ -46,6 +48,8 @@ appId: com.company.TalinoQ
 - pressKey: Enter
 - assertVisible: DELETE
 - tapOn: Your password
+- waitForAnimationToEnd:
+    timeout: 4000
 - inputText: Study12345
 - takeScreenshot: 15-password-keyboard
 - tapOn: 2. Confirm it is you

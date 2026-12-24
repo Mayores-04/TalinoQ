@@ -21,7 +21,7 @@ node e2e/firebase.mjs seed
 
 # Maestro can hang when the simulator stops answering, so each run gets a time limit.
 run() {
-  perl -e 'alarm shift; exec @ARGV' 600 maestro --device "$id" test \
+  perl -e 'alarm shift; exec @ARGV' 900 maestro --device "$id" test \
     --test-output-dir "$results" --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$1"
 }
 

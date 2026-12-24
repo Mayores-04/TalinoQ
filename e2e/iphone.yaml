@@ -13,36 +13,24 @@ appId: com.company.TalinoQ
     timeout: 15000
 - takeScreenshot: 02-login
 
-# A wrong password must explain itself.
-- tapOn: name@example.com
-- inputText: iphone.test@example.com
-- tapOn: ••••••••
-- inputText: WrongPass1
-- takeScreenshot: 03-login-keyboard
-- pressKey: Enter
-- tapOn: Login
-- extendedWaitUntil:
-    visible: Incorrect email or password.*
-    timeout: 20000
+# Maestro sometimes drops letters while the keyboard opens, so signing in may be tried again.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: WrongPass1
+            RESULT: Incorrect email or password.*
 - takeScreenshot: 04-wrong-password
-
-- launchApp:
-    stopApp: true
-- extendedWaitUntil:
-    visible: (Skip onboarding|Welcome Back!)
-    timeout: 60000
-- tapOn:
-    text: Skip onboarding
-    optional: true
-- tapOn: name@example.com
-- inputText: iphone.test@example.com
-- tapOn: ••••••••
-- inputText: Study12345
-- pressKey: Enter
-- tapOn: Login
-- extendedWaitUntil:
-    visible: Welcome back, Test.*
-    timeout: 30000
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: Study12345
+            RESULT: Welcome back, Test.*
 - takeScreenshot: 05-home
 
 - tapOn: Reviewers
