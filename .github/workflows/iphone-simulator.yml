@@ -4,8 +4,6 @@ name: iPhone simulator
 # emulators. It needs no secrets and never touches real data.
 on:
   workflow_dispatch:
-  push:
-    branches: [feat/iphone-simulator-test]
 
 permissions:
   contents: read
