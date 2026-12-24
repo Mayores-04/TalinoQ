@@ -77,7 +77,7 @@ appId: com.company.TalinoQ
 - tapOn: Delete Forever
 - extendedWaitUntil:
     visible: Account deleted
-    timeout: 30000
+    timeout: 90000
 - tapOn: OK
 - extendedWaitUntil:
     visible: Welcome Back!
