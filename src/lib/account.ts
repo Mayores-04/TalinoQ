@@ -30,6 +30,12 @@ import { mapReviewerDocument } from '@/lib/reviewers';
 const BATCH_SIZE = 400;
 /** Firebase asks for a fresh sign-in before it deletes an account. */
 const RECENT_SIGN_IN_MS = 4 * 60 * 1000;
+/** Stopping early would leave an empty account behind, so a deletion waits longer than a save. */
+const SLOW_DELETE = {
+  timeoutMs: 60_000,
+  slowMessage:
+    'Your connection is very slow, so your account is not deleted yet, but some of your data may already be gone. Try again to finish.',
+};
 const USER_COLLECTIONS = ['documents', 'learningMaterials', 'libraries', 'reviewers'];
 
 export function needsPasswordToDelete(user: User) {
@@ -56,7 +62,7 @@ export async function deleteAccount(user: User, password: string) {
   for (let index = 0; index < references.length; index += BATCH_SIZE) {
     const batch = writeBatch(firebaseDb);
     references.slice(index, index + BATCH_SIZE).forEach((reference) => batch.delete(reference));
-    await confirmSave(() => batch.commit());
+    await confirmSave(() => batch.commit(), SLOW_DELETE);
   }
 
   try {

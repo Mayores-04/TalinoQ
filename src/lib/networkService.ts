@@ -19,25 +19,22 @@ export async function assertOnline() {
 }
 
 const SAVE_TIMEOUT_MS = 12_000;
+const SLOW_SAVE_MESSAGE =
+  'Your connection is very slow. This will finish saving once it recovers, so check before you try again.';
 
 /**
  * Firestore writes wait silently for a connection, which leaves the screen loading forever.
  * This stops before the write when the phone is offline, and stops waiting when it is too slow.
  */
-export async function confirmSave<T>(write: () => Promise<T>): Promise<T> {
+export async function confirmSave<T>(
+  write: () => Promise<T>,
+  { timeoutMs = SAVE_TIMEOUT_MS, slowMessage = SLOW_SAVE_MESSAGE } = {}
+): Promise<T> {
   await assertOnline();
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () =>
-        reject(
-          new Error(
-            'Your connection is very slow. This will finish saving once it recovers, so check before you try again.'
-          )
-        ),
-      SAVE_TIMEOUT_MS
-    );
+    timer = setTimeout(() => reject(new Error(slowMessage)), timeoutMs);
   });
 
   try {
