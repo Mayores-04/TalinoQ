@@ -28,7 +28,7 @@ export function AuthTextField({
         <TextInput
           {...props}
           placeholderTextColor="#94a3b8"
-          className={`h-[52px] flex-1 py-0 text-sm text-tq-ink ${Icon ? 'px-2.5' : 'px-0'}`}
+          className={`h-[52px] flex-1 py-0 text-[14px] text-tq-ink ${Icon ? 'px-2.5' : 'px-0'}`}
           style={[{ includeFontPadding: false, textAlignVertical: 'center' }, style]}
         />
       </View>

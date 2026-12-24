@@ -10,35 +10,44 @@ appId: com.company.TalinoQ
 - scrollUntilVisible:
     element: Delete Account
     centerElement: true
-- takeScreenshot: 09-settings
+- takeScreenshot: 11-settings
 - tapOn: Delete Account
 - extendedWaitUntil:
     visible: 1. Save a backup
     timeout: 10000
-- takeScreenshot: 10-delete-account
+- takeScreenshot: 12-delete-account
 - scrollUntilVisible:
     element: Send to Drive or Another App
     centerElement: true
 - tapOn: Send to Drive or Another App
 - waitForAnimationToEnd:
     timeout: 8000
-- takeScreenshot: 11-share-backup
+- takeScreenshot: 13-share-backup
 - tapOn:
     text: Close
     optional: true
 - extendedWaitUntil:
     visible: Check your backup
     timeout: 15000
-- takeScreenshot: 12-check-backup
+- takeScreenshot: 14-check-backup
 - tapOn: Yes, I Have It
 - assertVisible: Backup made with 1 reviewer, 1 material and 0 chats
 - scrollUntilVisible:
     element: Delete My Account
 - tapOn: DELETE
-- inputText: DELETE
+# Maestro drops letters when it types fast into this field, so type one at a time.
+- inputText: D
+- inputText: E
+- inputText: L
+- inputText: E
+- inputText: T
+- inputText: E
+- takeScreenshot: 15-confirm-keyboard
+- pressKey: Enter
+- assertVisible: DELETE
 - tapOn: Your password
 - inputText: Study12345
-- takeScreenshot: 13-confirm-keyboard
+- takeScreenshot: 15-password-keyboard
 - tapOn: 2. Confirm it is you
 - scrollUntilVisible:
     element: Delete My Account
@@ -46,7 +55,7 @@ appId: com.company.TalinoQ
 - extendedWaitUntil:
     visible: Delete your account?
     timeout: 10000
-- takeScreenshot: 14-last-question
+- takeScreenshot: 16-last-question
 - tapOn: Delete Forever
 - extendedWaitUntil:
     visible: Account deleted
@@ -55,4 +64,4 @@ appId: com.company.TalinoQ
 - extendedWaitUntil:
     visible: Welcome Back!
     timeout: 15000
-- takeScreenshot: 15-signed-out
+- takeScreenshot: 17-signed-out

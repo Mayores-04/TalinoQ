@@ -60,3 +60,25 @@ appId: com.company.TalinoQ
     visible: .*Which part of the cell.*
     timeout: 10000
 - takeScreenshot: 08-quiz
+- tapOn: .*Mitochondria.*
+- tapOn: Submit Answer
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 09-answer
+
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Welcome back, Test.*
+    timeout: 60000
+- tapOn: Reviewers
+- tapOn: .*Cell Basics.*
+- extendedWaitUntil:
+    visible: Export PDF
+    timeout: 10000
+- tapOn: Export PDF
+- extendedWaitUntil:
+    visible: Save to Files
+    timeout: 30000
+- takeScreenshot: 10-export-pdf
+- tapOn: Close
