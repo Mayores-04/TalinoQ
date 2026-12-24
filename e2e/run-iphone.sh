@@ -1,7 +1,9 @@
 #!/bin/bash
-# Starts a simulator, installs the app and runs the test. Called inside the Firebase emulators.
+# Starts a simulator, installs the app and runs one test. Called inside the Firebase emulators.
+# Usage: bash e2e/run-iphone.sh iphone | iphone-delete
 set -euo pipefail
 
+test=$1
 root=$PWD
 app="$root/build/ios/Build/Products/Release-iphonesimulator/TalinoQ.app"
 results="$root/e2e/results"
@@ -19,14 +21,13 @@ xcrun simctl install "$id" "$app"
 
 node e2e/firebase.mjs seed
 
-# Maestro can hang when the simulator stops answering, so each run gets a time limit.
-run() {
-  perl -e 'alarm shift; exec @ARGV' 900 maestro --device "$id" test \
-    --test-output-dir "$results" --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$1"
-}
-
+# Maestro can hang when the simulator stops answering, so it gets a time limit.
 status=0
-{ run iphone.yaml && run iphone-delete.yaml && node e2e/firebase.mjs check-deleted; } || status=$?
+perl -e 'alarm shift; exec @ARGV' 900 maestro --device "$id" test --test-output-dir "$results" \
+  --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$test.yaml" || status=$?
+if [ "$status" = 0 ] && [ "$test" = iphone-delete ]; then
+  node e2e/firebase.mjs check-deleted || status=$?
+fi
 xcrun simctl io "$id" screenshot "$results/last-screen.png" || true
 cp ~/Library/Logs/DiagnosticReports/TalinoQ* "$results" 2>/dev/null || true
 exit $status

@@ -1,11 +1,23 @@
-# Continues from iphone.yaml: backs up the test account, then deletes it.
+# Backs up the test account, then deletes it.
 appId: com.company.TalinoQ
 ---
 - launchApp:
-    stopApp: true
+    clearState: true
 - extendedWaitUntil:
-    visible: Welcome back, Test.*
-    timeout: 60000
+    visible: Skip onboarding
+    timeout: 90000
+- tapOn: Skip onboarding
+- extendedWaitUntil:
+    visible: Welcome Back!
+    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: Study12345
+            RESULT: Welcome back, Test.*
 - tapOn: Settings
 - scrollUntilVisible:
     element: Delete Account
@@ -20,12 +32,14 @@ appId: com.company.TalinoQ
     element: Send to Drive or Another App
     centerElement: true
 - tapOn: Send to Drive or Another App
+# The first share screen can take over 20 seconds on a slow simulator.
+- extendedWaitUntil:
+    visible: Close
+    timeout: 120000
 - waitForAnimationToEnd:
-    timeout: 8000
+    timeout: 5000
 - takeScreenshot: 13-share-backup
-- tapOn:
-    text: Close
-    optional: true
+- tapOn: Close
 - extendedWaitUntil:
     visible: Check your backup
     timeout: 15000

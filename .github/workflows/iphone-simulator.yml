@@ -14,18 +14,21 @@ concurrency:
   group: iphone-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  EXPO_PUBLIC_FIREBASE_API_KEY: test
+  EXPO_PUBLIC_FIREBASE_EMULATOR_HOST: localhost
+  MAESTRO_CLI_NO_ANALYTICS: '1'
+  MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
+  APP: build/ios/Build/Products/Release-iphonesimulator/TalinoQ.app
+
 jobs:
-  test:
+  build:
     runs-on: macos-15
-    timeout-minutes: 70
-    env:
-      CI: '1'
-      EXPO_NO_TELEMETRY: '1'
-      EXPO_PUBLIC_FIREBASE_API_KEY: test
-      EXPO_PUBLIC_FIREBASE_EMULATOR_HOST: localhost
-      MAESTRO_CLI_NO_ANALYTICS: '1'
-      MAESTRO_DRIVER_STARTUP_TIMEOUT: '240000'
-      APP: build/ios/Build/Products/Release-iphonesimulator/TalinoQ.app
+    timeout-minutes: 40
+    outputs:
+      key: ${{ steps.app.outputs.cache-primary-key }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -41,6 +44,7 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: ${{ env.APP }}
+          lookup-only: true
           key: iphone-app-1-${{ hashFiles('src/**', 'assets/**', 'plugins/**', '*.js', '*.json', '*.css') }}
 
       - name: Create the Xcode project
@@ -65,6 +69,37 @@ jobs:
           path: ${{ env.APP }}
           key: ${{ steps.app.outputs.cache-primary-key }}
 
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: iphone-build-log
+          path: build.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  test:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [iphone, iphone-delete]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.APP }}
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+
       - name: Install Maestro
         run: |
           curl -fsSL -o "$RUNNER_TEMP/maestro.zip" https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.14.0/maestro.zip
@@ -73,16 +108,14 @@ jobs:
           echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
 
       - name: Use the app on a simulator
-        timeout-minutes: 35
-        run: npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project talinoq-051726 "bash e2e/run-iphone.sh"
+        timeout-minutes: 30
+        run: npx --yes firebase-tools@14.27.0 emulators:exec --only auth,firestore --project talinoq-051726 "bash e2e/run-iphone.sh ${{ matrix.test }}"
 
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: iphone-results
-          path: |
-            e2e/results
-            build.log
+          name: results-${{ matrix.test }}
+          path: e2e/results
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
