@@ -21,10 +21,15 @@ xcrun simctl install "$id" "$app"
 
 node e2e/firebase.mjs seed
 
-# Maestro can hang when the simulator stops answering, so it gets a time limit.
-status=0
-perl -e 'alarm shift; exec @ARGV' 900 maestro --device "$id" test --test-output-dir "$results" \
-  --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$test.yaml" || status=$?
+# Maestro can hang when the simulator stops answering, so it gets a time limit. On a busy Mac
+# it sometimes cannot start at all, and only then is it started again.
+for attempt in 1 2; do
+  status=0
+  perl -e 'alarm shift; exec @ARGV' 900 maestro --device "$id" test --test-output-dir "$results" \
+    --debug-output "$results/debug" --flatten-debug-output "$root/e2e/$test.yaml" 2>&1 \
+    | tee "$results/maestro-$attempt.txt" || status=$?
+  grep -q "iOS driver not ready in time" "$results/maestro-$attempt.txt" || break
+done
 if [ "$status" = 0 ] && [ "$test" = iphone-delete ]; then
   node e2e/firebase.mjs check-deleted || status=$?
 fi
