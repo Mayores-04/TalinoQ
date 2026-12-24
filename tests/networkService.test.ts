@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { confirmSave } from '@/lib/networkService';
+import { confirmSave, retryRead } from '@/lib/networkService';
 
 const network = vi.hoisted(() => ({ isConnected: true }));
 
@@ -54,5 +54,43 @@ describe('confirmSave', () => {
 
     await expect(confirmSave(write)).rejects.toThrow();
     expect(write).not.toHaveBeenCalled();
+  });
+});
+
+describe('retryRead', () => {
+  const dropped = Object.assign(new Error('dropped'), { code: 'unavailable' });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('reads again after a dropped connection', async () => {
+    const read = vi.fn().mockRejectedValueOnce(dropped).mockResolvedValue('notes');
+    const result = retryRead(read);
+    await vi.runAllTimersAsync();
+
+    await expect(result).resolves.toBe('notes');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up when the connection stays away', async () => {
+    const read = vi.fn().mockRejectedValue(dropped);
+    const result = expect(retryRead(read)).rejects.toBe(dropped);
+    await vi.runAllTimersAsync();
+
+    await result;
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not repeat a lookup that is not allowed', async () => {
+    const denied = Object.assign(new Error('denied'), { code: 'permission-denied' });
+    const read = vi.fn().mockRejectedValue(denied);
+
+    await expect(retryRead(read)).rejects.toBe(denied);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

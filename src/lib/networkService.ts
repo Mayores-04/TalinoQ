@@ -44,6 +44,27 @@ export async function confirmSave<T>(
   }
 }
 
+const READ_ATTEMPTS = 3;
+const READ_RETRY_MS = 1_500;
+
+/**
+ * Firestore calls itself offline after a single dropped connection, which is common on phones
+ * and over within a second. Only use this for lookups, because it can run them more than once.
+ */
+export async function retryRead<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if ((error as { code?: string }).code !== 'unavailable' || attempt === READ_ATTEMPTS) {
+        throw error;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS));
+    }
+  }
+}
+
 /** Phones never give up on a stalled request by themselves. */
 export async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs: number) {
   const controller = new AbortController();
