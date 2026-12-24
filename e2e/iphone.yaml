@@ -65,8 +65,8 @@ appId: com.company.TalinoQ
     visible: Export PDF
     timeout: 10000
 - tapOn: Export PDF
-- extendedWaitUntil:
-    visible: Save to Files
-    timeout: 30000
+# Maestro cannot read the iOS share screen above an open window, so the screenshot shows it.
+- waitForAnimationToEnd:
+    timeout: 15000
+- assertNotVisible: Unable to export reviewer
 - takeScreenshot: 10-export-pdf
-- tapOn: Close
