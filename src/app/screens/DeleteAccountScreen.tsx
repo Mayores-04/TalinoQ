@@ -294,7 +294,7 @@ function ConfirmField({ label, ...props }: TextInputProps & { label: string }) {
       <Text className="mb-2 text-sm font-bold text-slate-800">{label}</Text>
       <TextInput
         placeholderTextColor="#94a3b8"
-        className="h-12 rounded-xl border border-slate-300 bg-white px-4 text-base text-slate-900"
+        className="h-12 rounded-xl border border-slate-300 bg-white px-4 text-[16px] text-slate-900"
         {...props}
       />
     </View>

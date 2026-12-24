@@ -23,13 +23,19 @@ import {
   forgetGoogleAccount,
   requestGoogleIdToken,
 } from '@/lib/googleAccount';
-import { assertOnline, confirmSave } from '@/lib/networkService';
+import { assertOnline, confirmSave, retryRead } from '@/lib/networkService';
 import { mapReviewerDocument } from '@/lib/reviewers';
 
 /** Firestore accepts at most 500 changes at a time. */
 const BATCH_SIZE = 400;
 /** Firebase asks for a fresh sign-in before it deletes an account. */
 const RECENT_SIGN_IN_MS = 4 * 60 * 1000;
+/** Stopping early would leave an empty account behind, so a deletion waits longer than a save. */
+const SLOW_DELETE = {
+  timeoutMs: 60_000,
+  slowMessage:
+    'Your connection is very slow, so your account is not deleted yet, but some of your data may already be gone. Try again to finish.',
+};
 const USER_COLLECTIONS = ['documents', 'learningMaterials', 'libraries', 'reviewers'];
 
 export function needsPasswordToDelete(user: User) {
@@ -56,7 +62,7 @@ export async function deleteAccount(user: User, password: string) {
   for (let index = 0; index < references.length; index += BATCH_SIZE) {
     const batch = writeBatch(firebaseDb);
     references.slice(index, index + BATCH_SIZE).forEach((reference) => batch.delete(reference));
-    await confirmSave(() => batch.commit());
+    await confirmSave(() => batch.commit(), SLOW_DELETE);
   }
 
   try {
@@ -81,7 +87,7 @@ export async function readAccountData(user: User): Promise<AccountData> {
 
   await assertOnline();
   const { chats, messages, others, root } = await readUserDocuments(user.uid);
-  const profile = await getDocFromServer(root);
+  const profile = await retryRead(() => getDocFromServer(root));
 
   return {
     profile: { email: user.email, ...profile.data() },
@@ -129,10 +135,12 @@ async function confirmWithGoogle(user: User) {
 async function readUserDocuments(userId: string) {
   const root = doc(firebaseDb!, 'users', userId);
   const [chats, ...others] = await Promise.all(
-    ['aiChats', ...USER_COLLECTIONS].map((name) => getDocsFromServer(collection(root, name)))
+    ['aiChats', ...USER_COLLECTIONS].map((name) =>
+      retryRead(() => getDocsFromServer(collection(root, name)))
+    )
   );
   const messages = await Promise.all(
-    chats.docs.map((chat) => getDocsFromServer(collection(chat.ref, 'messages')))
+    chats.docs.map((chat) => retryRead(() => getDocsFromServer(collection(chat.ref, 'messages'))))
   );
 
   return { chats, messages, others, root };

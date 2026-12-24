@@ -27,3 +27,7 @@ android
 
 .wrangler/
 *.log
+
+# Results of the iPhone simulator test
+e2e/results/
+/build/

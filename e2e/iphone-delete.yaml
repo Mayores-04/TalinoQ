@@ -1,0 +1,85 @@
+# Backs up the test account, then deletes it.
+appId: com.company.TalinoQ
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Skip onboarding
+    timeout: 90000
+- tapOn: Skip onboarding
+- extendedWaitUntil:
+    visible: Welcome Back!
+    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: Study12345
+            RESULT: Welcome back, Test.*
+- tapOn: Settings
+- scrollUntilVisible:
+    element: Delete Account
+    centerElement: true
+- takeScreenshot: 11-settings
+- tapOn: Delete Account
+- extendedWaitUntil:
+    visible: 1. Save a backup
+    timeout: 10000
+- takeScreenshot: 12-delete-account
+- scrollUntilVisible:
+    element: Send to Drive or Another App
+    centerElement: true
+- tapOn: Send to Drive or Another App
+# The first share screen can take over 20 seconds on a slow simulator.
+- extendedWaitUntil:
+    visible: Close
+    timeout: 120000
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 13-share-backup
+- tapOn: Close
+- extendedWaitUntil:
+    visible: Check your backup
+    timeout: 15000
+- takeScreenshot: 14-check-backup
+- tapOn: Yes, I Have It
+- assertVisible: Backup made with 1 reviewer, 1 material and 0 chats
+- scrollUntilVisible:
+    element: Delete My Account
+- tapOn: DELETE
+- waitForAnimationToEnd:
+    timeout: 4000
+# Maestro drops letters when it types fast into this field, so type one at a time.
+- inputText: D
+- inputText: E
+- inputText: L
+- inputText: E
+- inputText: T
+- inputText: E
+- takeScreenshot: 15-confirm-keyboard
+- pressKey: Enter
+- assertVisible: DELETE
+- tapOn: Your password
+- waitForAnimationToEnd:
+    timeout: 4000
+- inputText: Study12345
+- takeScreenshot: 15-password-keyboard
+- tapOn: 2. Confirm it is you
+- scrollUntilVisible:
+    element: Delete My Account
+- tapOn: Delete My Account
+- extendedWaitUntil:
+    visible: Delete your account?
+    timeout: 10000
+- takeScreenshot: 16-last-question
+- tapOn: Delete Forever
+- extendedWaitUntil:
+    visible: Account deleted
+    timeout: 90000
+- tapOn: OK
+- extendedWaitUntil:
+    visible: Welcome Back!
+    timeout: 15000
+- takeScreenshot: 17-signed-out

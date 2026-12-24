@@ -1,0 +1,23 @@
+# Signs in from a fresh start. Needs PASSWORD and the RESULT that should appear.
+appId: com.company.TalinoQ
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: name@example.com
+    timeout: 60000
+- tapOn: name@example.com
+- waitForAnimationToEnd:
+    timeout: 4000
+- inputText: iphone.test@example.com
+- assertVisible: iphone.test@example.com
+- tapOn: ••••••••
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: ${PASSWORD}
+- takeScreenshot: 03-login-keyboard
+- pressKey: Enter
+- tapOn: Login
+- extendedWaitUntil:
+    visible: ${RESULT}
+    timeout: 30000

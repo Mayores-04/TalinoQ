@@ -11,6 +11,14 @@
     },
     "plugins": [
       "expo-web-browser",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "15.5"
+          }
+        }
+      ],
       "./plugins/withReleaseSigning",
       [
         "expo-image-picker",
@@ -37,6 +45,8 @@
     },
     "assetBundlePatterns": ["**/*"],
     "ios": {
+      "bundleIdentifier": "com.company.TalinoQ",
+      "buildNumber": "2",
       "supportsTablet": true
     },
     "android": {

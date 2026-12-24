@@ -1,0 +1,72 @@
+# Runs on an iPhone simulator with Maestro. See .github/workflows/iphone-simulator.yml.
+appId: com.company.TalinoQ
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Skip onboarding
+    timeout: 90000
+- takeScreenshot: 01-onboarding
+- tapOn: Skip onboarding
+- extendedWaitUntil:
+    visible: Welcome Back!
+    timeout: 15000
+- takeScreenshot: 02-login
+
+# Maestro sometimes drops letters while the keyboard opens, so signing in may be tried again.
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: WrongPass1
+            RESULT: Incorrect email or password.*
+- takeScreenshot: 04-wrong-password
+- retry:
+    maxRetries: 3
+    commands:
+      - runFlow:
+          file: iphone-login.yaml
+          env:
+            PASSWORD: Study12345
+            RESULT: Welcome back, Test.*
+- takeScreenshot: 05-home
+
+- tapOn: Reviewers
+- extendedWaitUntil:
+    visible: .*Cell Basics.*
+    timeout: 15000
+- takeScreenshot: 06-reviewers
+- tapOn: .*Cell Basics.*
+- extendedWaitUntil:
+    visible: Start Quiz
+    timeout: 10000
+- takeScreenshot: 07-reviewer
+- tapOn: Start Quiz
+- extendedWaitUntil:
+    visible: .*Which part of the cell.*
+    timeout: 10000
+- takeScreenshot: 08-quiz
+- tapOn: .*Mitochondria.*
+- tapOn: Submit Answer
+- waitForAnimationToEnd:
+    timeout: 5000
+- takeScreenshot: 09-answer
+
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Welcome back, Test.*
+    timeout: 60000
+- tapOn: Reviewers
+- tapOn: .*Cell Basics.*
+- extendedWaitUntil:
+    visible: Export PDF
+    timeout: 10000
+- tapOn: Export PDF
+# Maestro cannot read the iOS share screen above an open window, so the screenshot shows it.
+- waitForAnimationToEnd:
+    timeout: 15000
+- assertNotVisible: Unable to export reviewer
+- takeScreenshot: 10-export-pdf
